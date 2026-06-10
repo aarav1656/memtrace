@@ -1,0 +1,7 @@
+packages:
+  - 'sdk'
+  - 'cli'
+  - 'adapters/vercel-ai'
+  - 'adapters/leash'
+  - 'web'
+  - 'demo'

@@ -1,0 +1,22 @@
+{
+  "name": "memtrace",
+  "version": "0.1.0",
+  "description": "Verifiable, persistent, portable memory for AI agents, built on Walrus",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install": "pnpm install --ignore-scripts",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "e2e:roundtrip": "node scripts/e2e-roundtrip.js",
+    "e2e:tamper": "node scripts/e2e-tamper.js"
+  },
+  "workspaces": [
+    "sdk",
+    "cli",
+    "adapters/vercel-ai",
+    "adapters/leash",
+    "web",
+    "demo"
+  ]
+}
