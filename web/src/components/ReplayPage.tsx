@@ -1,0 +1,220 @@
+"use client";
+
+import { useState, useEffect, useCallback, useRef } from "react";
+import type { TraceEntry } from "@memtrace/core";
+import { readAnchorState, queryCheckpointEvents } from "../lib/sui";
+import { fetchSegment } from "../lib/walrus";
+import type { AnchorState, CheckpointEvent } from "../lib/sui";
+import AnchorHeader from "./AnchorHeader";
+import Timeline from "./Timeline";
+import VerifyPanel from "./VerifyPanel";
+import { ANCHOR_ID, suiscanObjectUrl } from "../lib/constants";
+
+/** How often to poll anchor for live tail updates (ms) */
+const LIVE_POLL_MS = 15_000;
+
+export default function ReplayPage() {
+  const [anchor, setAnchor] = useState<AnchorState | null>(null);
+  const [checkpoints, setCheckpoints] = useState<CheckpointEvent[]>([]);
+  const [entries, setEntries] = useState<TraceEntry[]>([]);
+  const [anchorLoading, setAnchorLoading] = useState(true);
+  const [entriesLoading, setEntriesLoading] = useState(true);
+  const [anchorError, setAnchorError] = useState<string | null>(null);
+  const [entriesError, setEntriesError] = useState<string | null>(null);
+  const [liveTailEnabled, setLiveTailEnabled] = useState(true);
+  const lastBlobIdRef = useRef<string>("");
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Load the anchor state and checkpoint events */
+  const loadAnchor = useCallback(async () => {
+    try {
+      const [anchorState, events] = await Promise.all([
+        readAnchorState(),
+        queryCheckpointEvents(),
+      ]);
+      setAnchor(anchorState);
+      setCheckpoints(events);
+      setAnchorError(null);
+      return anchorState;
+    } catch (err) {
+      console.error("[ReplayPage] loadAnchor failed:", err);
+      setAnchorError(String(err));
+      return null;
+    } finally {
+      setAnchorLoading(false);
+    }
+  }, []);
+
+  /** Load segment entries from the anchor's latest blob */
+  const loadEntries = useCallback(async (anchorState: AnchorState) => {
+    const blobId = anchorState.latestBlobId;
+    if (!blobId || blobId === lastBlobIdRef.current) return;
+
+    try {
+      setEntriesLoading(true);
+      const fetched = await fetchSegment(blobId);
+      setEntries(fetched);
+      lastBlobIdRef.current = blobId;
+      setEntriesError(null);
+    } catch (err) {
+      console.error("[ReplayPage] loadEntries failed:", err);
+      setEntriesError(String(err));
+    } finally {
+      setEntriesLoading(false);
+    }
+  }, []);
+
+  /** Initial load */
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const anchorState = await loadAnchor();
+      if (!cancelled && anchorState) {
+        await loadEntries(anchorState);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [loadAnchor, loadEntries]);
+
+  /** Live tail polling */
+  useEffect(() => {
+    if (!liveTailEnabled) {
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+      return;
+    }
+
+    const poll = async () => {
+      const anchorState = await loadAnchor();
+      if (anchorState) {
+        await loadEntries(anchorState);
+      }
+      if (liveTailEnabled) {
+        pollTimerRef.current = setTimeout(poll, LIVE_POLL_MS);
+      }
+    };
+
+    pollTimerRef.current = setTimeout(poll, LIVE_POLL_MS);
+    return () => {
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, [liveTailEnabled, loadAnchor, loadEntries]);
+
+  const toggleLiveTail = useCallback(() => {
+    setLiveTailEnabled((v) => !v);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-bg">
+      <div className="max-w-7xl mx-auto px-6 lg:px-8 py-10">
+        {/* Page header */}
+        <header className="mb-8">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-xl font-semibold text-fg tracking-tight">
+                MemTrace
+              </h1>
+              <p className="text-muted text-sm mt-1">
+                Verifiable agent memory timeline, powered by Walrus and Sui.
+              </p>
+            </div>
+            <a
+              href={suiscanObjectUrl(ANCHOR_ID)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-muted hover:text-fg transition-colors font-mono"
+            >
+              view anchor
+            </a>
+          </div>
+        </header>
+
+        {/* Anchor header */}
+        <section className="mb-6">
+          <AnchorHeader
+            anchor={anchor}
+            loading={anchorLoading}
+            error={anchorError}
+          />
+        </section>
+
+        {/* Entries error */}
+        {entriesError && (
+          <div className="mb-6 p-4 bg-danger/5 border border-danger/20 rounded-xl">
+            <p className="text-danger text-sm font-mono">
+              [entries] {entriesError}
+            </p>
+          </div>
+        )}
+
+        {/* Main content: timeline + verify */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
+          <Timeline
+            entries={entries}
+            checkpoints={checkpoints}
+            loading={entriesLoading}
+            liveTailEnabled={liveTailEnabled}
+            onToggleLiveTail={toggleLiveTail}
+          />
+          <div className="flex flex-col gap-6">
+            <VerifyPanel entries={entries} anchor={anchor} />
+            <InfoPanel anchor={anchor} checkpoints={checkpoints} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InfoPanel({
+  anchor,
+  checkpoints,
+}: {
+  anchor: AnchorState | null;
+  checkpoints: CheckpointEvent[];
+}) {
+  if (!anchor) return null;
+
+  return (
+    <div className="bg-surface border border-white/[0.06] rounded-xl p-6">
+      <h3 className="text-fg font-semibold text-sm mb-4">Checkpoints</h3>
+      {checkpoints.length === 0 ? (
+        <p className="text-muted text-xs">No checkpoint events found.</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {checkpoints
+            .slice(-8)
+            .reverse()
+            .map((cp, i) => (
+              <div
+                key={i}
+                className="flex items-center justify-between py-1.5 border-b border-white/[0.04] last:border-0"
+              >
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-xs font-mono text-fg/70">
+                    seq {cp.fromSeq} to {cp.toSeq}
+                  </span>
+                  <span className="text-xs text-muted">
+                    session {cp.session}
+                  </span>
+                </div>
+                <span className="text-xs font-mono text-muted tabular-nums">
+                  {new Date(cp.ts).toLocaleTimeString()}
+                </span>
+              </div>
+            ))}
+          {checkpoints.length > 8 && (
+            <p className="text-muted text-xs pt-1">
+              +{checkpoints.length - 8} earlier checkpoints
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

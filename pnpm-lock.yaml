@@ -80,6 +80,9 @@ importers:
         specifier: ^1.0.0
         version: 1.45.2(typescript@5.9.3)
     devDependencies:
+      '@types/node':
+        specifier: ^25.9.2
+        version: 25.9.2
       typescript:
         specifier: ^5.3.0
         version: 5.9.3

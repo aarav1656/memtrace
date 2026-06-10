@@ -1,0 +1,55 @@
+/**
+ * constants.ts: Static config for the web replay page.
+ * Read-only: no wallet, no signing. All data from public Sui RPC + Walrus aggregator.
+ */
+
+export const ANCHOR_ID =
+  "0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58";
+
+export const PACKAGE_ID =
+  "0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b";
+
+export const SUI_NETWORK = "testnet";
+
+export const SUI_RPC = "https://fullnode.testnet.sui.io:443";
+
+export const WALRUS_AGGREGATOR = "https://aggregator.walrus-testnet.walrus.space";
+
+/** Suiscan object URL */
+export function suiscanObjectUrl(id: string): string {
+  return `https://suiscan.xyz/testnet/object/${id}`;
+}
+
+/** Suiscan tx URL */
+export function suiscanTxUrl(digest: string): string {
+  return `https://suiscan.xyz/testnet/tx/${digest}`;
+}
+
+/** Walrus aggregator blob URL */
+export function walrusBlobUrl(blobId: string): string {
+  return `${WALRUS_AGGREGATOR}/v1/blobs/${blobId}`;
+}
+
+/** Max entries to fetch per page to keep it bounded */
+export const MAX_EVENTS_PAGE = 50;
+
+/** Max entries to display in timeline before scrubber */
+export const MAX_DISPLAY_ENTRIES = 200;
+
+export const KIND_COLORS: Record<string, string> = {
+  decision: "#3b82f6",
+  observation: "#8b5cf6",
+  action: "#10b981",
+  error: "#ef4444",
+  state: "#f59e0b",
+  handoff: "#a855f7",
+};
+
+export const KIND_BG: Record<string, string> = {
+  decision: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+  observation: "bg-violet-500/10 text-violet-400 border-violet-500/20",
+  action: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+  error: "bg-red-500/10 text-red-400 border-red-500/20",
+  state: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+  handoff: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+};
