@@ -1,5 +1,6 @@
 [package]
 name = "memtrace"
+edition = "2024.beta"
 version = "0.1.0"
 
 [dependencies]

@@ -1,0 +1,20 @@
+{
+  "network": "testnet",
+  "packageId": "0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b",
+  "deployDigest": "Cax73vveLB91pkyb5vs3kiNRUQtWyPgB7VXoZqwpwXZh",
+  "anchorId": "0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58",
+  "capId": "0x917712e8c03a0fac37ed78a980506529024c2d39efc0b30359a84400d5603af4",
+  "createDigest": "hjrcWo3BtoKhPiQBvPGZJwVHi3pWbJ27mXA1g6n6KpQ",
+  "checkpointDigest": "5TAGpDjpCGc3RsNfFUYxDbMTwX36GKGb3CG5jyyiz68A",
+  "walrusBlobId": "tZXVxMmz7HxVO0eY43sJ-YI8CW3IZZkFcpNKHOGHk8Q",
+  "agentId": "leash-relay-testnet",
+  "checkpointEvent": {
+    "anchor_id": "0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58",
+    "blob_id": "tZXVxMmz7HxVO0eY43sJ-YI8CW3IZZkFcpNKHOGHk8Q",
+    "from_seq": 0,
+    "to_seq": 1,
+    "session": 0,
+    "ts": 1781075306461
+  },
+  "deployedAt": "2026-06-10"
+}

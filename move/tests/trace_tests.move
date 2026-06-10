@@ -1,9 +1,323 @@
-module memtrace::trace_tests {
-    // Skeleton tests module
-    // Full test suite in Phase 1
+#[test_only]
+module memtrace::trace_tests;
 
-    #[test]
-    fun test_placeholder() {
-        // Placeholder test
-    }
+use memtrace::trace::{
+    Self,
+    TraceAnchor,
+    TraceCap,
+};
+use sui::clock;
+use sui::test_scenario::{Self as ts};
+
+// ---- helpers ----
+
+const ALICE: address = @0xa11ce;
+const BOB:   address = @0xb0b;
+
+/// 32 non-zero bytes - valid root hash for tests.
+fun root_hash_1(): vector<u8> {
+    let mut v: vector<u8> = vector[];
+    let mut i: u64 = 0;
+    while (i < 32) {
+        v.push_back((i as u8) + 1u8);
+        i = i + 1;
+    };
+    v
+}
+
+// ---- positive paths ----
+
+#[test]
+fun test_create_produces_anchor_and_cap() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(
+            std::string::utf8(b"leash-relay-mainnet"),
+            &clk,
+            ts::ctx(&mut sc),
+        );
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        // Alice should own a TraceCap.
+        assert!(ts::has_most_recent_for_sender<TraceCap>(&sc), 0);
+        // A TraceAnchor should exist as a shared object.
+        assert!(ts::has_most_recent_shared<TraceAnchor>(), 1);
+    };
+    ts::end(sc);
+}
+
+#[test]
+fun test_checkpoint_updates_anchor_fields() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(
+            std::string::utf8(b"test-agent"),
+            &clk,
+            ts::ctx(&mut sc),
+        );
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        trace::checkpoint(
+            &mut anchor,
+            &cap,
+            std::string::utf8(b"tZXVxMmz7HxVO0eY43sJ-YI8CW3IZZkFcpNKHOGHk8Q"),
+            0,   // from_seq
+            10,  // to_seq
+            root_hash_1(),
+            &clk,
+        );
+
+        assert!(trace::entry_count(&anchor) == 10, 0);
+        assert!(trace::root_hash(&anchor) == &root_hash_1(), 1);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+#[test]
+fun test_checkpoint_allows_equal_seq_idempotent_retry() {
+    // Checkpoint with to_seq == entry_count is allowed (idempotent retry).
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"agent-retry"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // First checkpoint: advances to 5.
+        trace::checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_1(), &clk,
+        );
+        // Second call with same to_seq == 5 == entry_count: must not abort.
+        trace::checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_1(), &clk,
+        );
+
+        assert!(trace::entry_count(&anchor) == 5, 0);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+#[test]
+fun test_start_session_increments_count() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"session-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        assert!(trace::session_count(&anchor) == 0, 0);
+        trace::start_session(&mut anchor, &cap, &clk);
+        assert!(trace::session_count(&anchor) == 1, 1);
+        trace::start_session(&mut anchor, &cap, &clk);
+        assert!(trace::session_count(&anchor) == 2, 2);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+#[test]
+fun test_sequential_checkpoints_advance_entry_count() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"seq-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"b1"), 0, 100, root_hash_1(), &clk);
+        assert!(trace::entry_count(&anchor) == 100, 0);
+
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"b2"), 100, 250, root_hash_1(), &clk);
+        assert!(trace::entry_count(&anchor) == 250, 1);
+
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"b3"), 250, 251, root_hash_1(), &clk);
+        assert!(trace::entry_count(&anchor) == 251, 2);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+// ---- negative tests: one per abort code ----
+
+/// ECapMismatch (code 0): a foreign cap (from a different anchor) is rejected.
+/// Strategy: Alice creates anchor-A; Bob creates anchor-B. Alice's cap_a is used
+/// against anchor-B, which must abort with ECapMismatch.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::ECapMismatch)]
+fun test_checkpoint_rejects_foreign_cap() {
+    let mut sc = ts::begin(ALICE);
+    {
+        // Alice creates anchor-A.
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"anchor-A"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, BOB);
+    {
+        // Bob creates anchor-B.
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"anchor-B"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        // anchor-B is the most recently shared object.
+        let mut anchor_b = ts::take_shared<TraceAnchor>(&sc);
+        // cap_a belongs to Alice (matches anchor-A).
+        let cap_a = ts::take_from_sender<TraceCap>(&sc);
+        let clk   = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // cap_a.anchor_id == anchor-A != anchor-B => ECapMismatch
+        trace::checkpoint(
+            &mut anchor_b, &cap_a,
+            std::string::utf8(b"blob"),
+            0, 1, root_hash_1(), &clk,
+        );
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor_b);
+        ts::return_to_sender(&sc, cap_a);
+    };
+    ts::end(sc);
+}
+
+/// ERewind (code 1): to_seq < entry_count is rejected.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::ERewind)]
+fun test_checkpoint_rejects_rewind() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"rewind-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // Advance to 100.
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"b1"), 0, 100, root_hash_1(), &clk);
+        // Attempt to rewind to 50: must abort with ERewind.
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"b2"), 0, 50, root_hash_1(), &clk);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// EBadHashLength (code 2): root_hash not 32 bytes is rejected.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::EBadHashLength)]
+fun test_checkpoint_rejects_bad_hash_length() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"hash-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // 16 bytes instead of 32: must abort with EBadHashLength.
+        let short_hash = x"deadbeefdeadbeefdeadbeefdeadbeef";
+        trace::checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob"),
+            0, 1, short_hash, &clk,
+        );
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// ECapMismatch for start_session: a cap from a different anchor is rejected.
+/// Strategy: Alice creates anchor-X; Bob creates anchor-Y. Alice's cap_x is used
+/// against anchor-Y, which must abort with ECapMismatch.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::ECapMismatch)]
+fun test_start_session_rejects_foreign_cap() {
+    let mut sc = ts::begin(ALICE);
+    {
+        // Alice creates anchor-X.
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"anchor-X"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, BOB);
+    {
+        // Bob creates anchor-Y.
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"anchor-Y"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        // anchor-Y is the most recently shared object.
+        let mut anchor_y = ts::take_shared<TraceAnchor>(&sc);
+        // cap_x belongs to Alice (matches anchor-X).
+        let cap_x        = ts::take_from_sender<TraceCap>(&sc);
+        let clk          = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // cap_x.anchor_id == anchor-X != anchor-Y => ECapMismatch
+        trace::start_session(&mut anchor_y, &cap_x, &clk);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor_y);
+        ts::return_to_sender(&sc, cap_x);
+    };
+    ts::end(sc);
 }
