@@ -8,9 +8,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@memtrace/core": "workspace:*"
+    "@memtrace/core": "workspace:*",
+    "@memtrace/vercel-ai": "workspace:*",
+    "@mysten/sui": "^1.0.0"
   },
   "devDependencies": {
+    "@types/node": "^25.9.2",
     "typescript": "^5.3.0",
     "vitest": "^1.0.0"
   }

@@ -16,5 +16,12 @@
     "session": 0,
     "ts": 1781075306461
   },
-  "deployedAt": "2026-06-10"
+  "deployedAt": "2026-06-10",
+  "leashAdapter": {
+    "anchorId": "0x378e5c489a1bd87a18b59472d1a400c589dae06b5f863a018579f65d4ab6cb5a",
+    "capId": "0x4a629610c68c78910d7b65430ec8b64f604bd38ed6d89be2baf598dc6ee5d5f5",
+    "createDigest": "DADZjhBCvbDBdUPgDa7fm2TzLTybSNLGAW6GxLdLs8PN",
+    "agentId": "leash-adapter-testnet",
+    "createdAt": "2026-06-10T20:04:34.331Z"
+  }
 }
