@@ -1,6 +1,878 @@
 #!/usr/bin/env node
-// MemTrace CLI skeleton
-// Command implementation in Phase 4
+/**
+ * memtrace CLI - Phase 4 (PRD 4.4)
+ *
+ * Commands: init, log, show, verify, resume, replay, checkpoint
+ * --json flag on every command for machine-readable output.
+ *
+ * Thin layer over @memtrace/core. No logic duplication.
+ */
 
-const version = "0.1.0";
-console.log("memtrace CLI v" + version);
+import { Command } from "commander";
+import { readFileSync, writeFileSync, existsSync } from "fs";
+import { join } from "path";
+import { createInterface } from "readline";
+import {
+  readAnchor,
+  submitCheckpoint,
+  walrusPublish,
+  walrusFetchText,
+  resumeTrace,
+  verifyChain,
+  buildEntry,
+  GENESIS_PREV,
+  makeSuiClient,
+} from "@memtrace/core";
+import type { TraceEntry, EntryKind, WalrusConfig } from "@memtrace/core";
+import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Config file: .memtrace.json (written by init, read by all other commands)
+// ──────────────────────────────────────────────────────────────────────────────
+
+interface MemtraceConfig {
+  network: "testnet" | "mainnet";
+  packageId: string;
+  anchorId: string;
+  capId: string;
+  publisherUrl: string;
+  aggregatorUrl: string;
+  epochs: number;
+  agentId: string;
+}
+
+const CONFIG_FILE = ".memtrace.json";
+
+function readConfig(configPath?: string): MemtraceConfig {
+  const p = configPath ?? join(process.cwd(), CONFIG_FILE);
+  if (!existsSync(p)) {
+    // Fall back to env vars (for scripted use without init)
+    return loadConfigFromEnv();
+  }
+  try {
+    return JSON.parse(readFileSync(p, "utf-8")) as MemtraceConfig;
+  } catch (err) {
+    throw new Error(`[cli] failed to read ${p}: ${err}`);
+  }
+}
+
+function loadConfigFromEnv(): MemtraceConfig {
+  // Load .env if present
+  const envPath = join(process.cwd(), ".env");
+  if (existsSync(envPath)) {
+    const envContent = readFileSync(envPath, "utf-8");
+    for (const line of envContent.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eqIdx = trimmed.indexOf("=");
+      if (eqIdx === -1) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      const value = trimmed.slice(eqIdx + 1).trim();
+      if (!(key in process.env)) process.env[key] = value;
+    }
+  }
+
+  const required = (k: string): string => {
+    const v = process.env[k];
+    if (!v) throw new Error(`[cli] missing env var: ${k} (run memtrace init or set env vars)`);
+    return v;
+  };
+
+  return {
+    network: (process.env["SUI_NETWORK"] ?? "testnet") as "testnet" | "mainnet",
+    packageId: required("MEMTRACE_PACKAGE_ID"),
+    anchorId: required("TRACE_ANCHOR_ID"),
+    capId: required("TRACE_CAP_ID"),
+    publisherUrl: process.env["WALRUS_PUBLISHER"] ?? "https://publisher.walrus-testnet.walrus.space",
+    aggregatorUrl: process.env["WALRUS_AGGREGATOR"] ?? "https://aggregator.walrus-testnet.walrus.space",
+    epochs: Number(process.env["WALRUS_EPOCHS"] ?? "15"),
+    agentId: process.env["AGENT_ID"] ?? "unknown",
+  };
+}
+
+function loadSigner(): Ed25519Keypair {
+  // Load .env if present (same as SDK load-env.ts)
+  const envPath = join(process.cwd(), ".env");
+  if (existsSync(envPath)) {
+    const envContent = readFileSync(envPath, "utf-8");
+    for (const line of envContent.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eqIdx = trimmed.indexOf("=");
+      if (eqIdx === -1) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      const value = trimmed.slice(eqIdx + 1).trim();
+      if (!(key in process.env)) process.env[key] = value;
+    }
+  }
+
+  const keystorePath =
+    process.env["SUI_KEYSTORE_PATH"] ??
+    join(process.env["HOME"] ?? "/root", ".sui/sui_config/sui.keystore");
+
+  const keyIndex = Number(process.env["SUI_KEY_INDEX"] ?? "1");
+
+  const raw = readFileSync(keystorePath, "utf-8");
+  const keys: string[] = JSON.parse(raw);
+  if (keys.length === 0) throw new Error("[cli] keystore is empty");
+  const key = keys[keyIndex];
+  const keyBytes = Buffer.from(key, "base64");
+  const privBytes = keyBytes.slice(1); // skip flag byte
+  return Ed25519Keypair.fromSecretKey(privBytes);
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Output helpers
+// ──────────────────────────────────────────────────────────────────────────────
+
+function jsonOut(data: unknown): void {
+  console.log(JSON.stringify(data, null, 2));
+}
+
+function fmtTs(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+function kindColor(kind: string): string {
+  // ANSI colors for terminal; no colors in --json mode
+  const map: Record<string, string> = {
+    decision: "\x1b[34m",   // blue
+    action: "\x1b[32m",     // green
+    error: "\x1b[31m",      // red
+    handoff: "\x1b[35m",    // purple
+    observation: "\x1b[36m", // cyan
+    state: "\x1b[33m",      // yellow
+  };
+  return map[kind] ?? "";
+}
+
+const RESET = "\x1b[0m";
+
+function parseJsonl(text: string): TraceEntry[] {
+  return text
+    .split("\n")
+    .filter((l) => l.trim().length > 0)
+    .map((l) => JSON.parse(l) as TraceEntry);
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// CLI definition
+// ──────────────────────────────────────────────────────────────────────────────
+
+const program = new Command();
+
+program
+  .name("memtrace")
+  .description("Inspect, verify, and replay MemTrace agent memory logs")
+  .version("0.1.0")
+  .option("--json", "Output as JSON (machine-readable)")
+  .option("--config <path>", "Path to .memtrace.json (default: ./.memtrace.json)")
+  .option("--anchor <id>", "Override anchor object ID");
+
+// ──────────────────────────────────────────────────────────────────────────────
+// init
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("init")
+  .description("Create a new TraceAnchor on-chain and write .memtrace.json")
+  .requiredOption("--agent-id <name>", "Human-readable agent label (e.g. leash-1)")
+  .option("--network <net>", "Sui network: testnet or mainnet", "testnet")
+  .option("--package-id <id>", "Deployed memtrace package ID (default: from env MEMTRACE_PACKAGE_ID)")
+  .action(async (opts) => {
+    const jsonMode = Boolean(program.opts().json);
+    try {
+      // Load .env to get env vars
+      const envPath = join(process.cwd(), ".env");
+      if (existsSync(envPath)) {
+        const envContent = readFileSync(envPath, "utf-8");
+        for (const line of envContent.split("\n")) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith("#")) continue;
+          const eqIdx = trimmed.indexOf("=");
+          if (eqIdx === -1) continue;
+          const key = trimmed.slice(0, eqIdx).trim();
+          const value = trimmed.slice(eqIdx + 1).trim();
+          if (!(key in process.env)) process.env[key] = value;
+        }
+      }
+
+      const network = opts.network as "testnet" | "mainnet";
+      const packageId =
+        opts.packageId ??
+        process.env["MEMTRACE_PACKAGE_ID"] ??
+        (() => { throw new Error("[cli] --package-id or MEMTRACE_PACKAGE_ID required"); })();
+
+      const publisherUrl = process.env["WALRUS_PUBLISHER"] ?? "https://publisher.walrus-testnet.walrus.space";
+      const aggregatorUrl = process.env["WALRUS_AGGREGATOR"] ?? "https://aggregator.walrus-testnet.walrus.space";
+      const epochs = Number(process.env["WALRUS_EPOCHS"] ?? "15");
+
+      const signer = loadSigner();
+      const suiClient = makeSuiClient(network);
+      const address = signer.getPublicKey().toSuiAddress();
+
+      if (!jsonMode) {
+        console.log(`[init] creating anchor for agent "${opts.agentId}" on ${network}`);
+        console.log(`[init] sender address: ${address}`);
+      }
+
+      // Build create transaction
+      const { Transaction } = await import("@mysten/sui/transactions");
+      const tx = new Transaction();
+      tx.moveCall({
+        target: `${packageId}::trace::create`,
+        arguments: [tx.pure.string(opts.agentId)],
+      });
+
+      const result = await suiClient.signAndExecuteTransaction({
+        signer,
+        transaction: tx,
+        options: { showEffects: true, showObjectChanges: true },
+      });
+
+      if (result.effects?.status?.status !== "success") {
+        throw new Error(
+          `[cli] create tx failed: ${JSON.stringify(result.effects?.status)}`
+        );
+      }
+
+      // Extract anchor and cap IDs from object changes
+      let anchorId = "";
+      let capId = "";
+
+      for (const change of result.objectChanges ?? []) {
+        if (change.type === "created") {
+          const objType = change.objectType ?? "";
+          if (objType.includes("::trace::TraceAnchor")) {
+            anchorId = change.objectId;
+          } else if (objType.includes("::trace::TraceCap")) {
+            capId = change.objectId;
+          }
+        }
+      }
+
+      if (!anchorId || !capId) {
+        throw new Error(
+          `[cli] could not find anchor/cap in tx object changes: ${JSON.stringify(result.objectChanges)}`
+        );
+      }
+
+      const config: MemtraceConfig = {
+        network,
+        packageId,
+        anchorId,
+        capId,
+        publisherUrl,
+        aggregatorUrl,
+        epochs,
+        agentId: opts.agentId,
+      };
+
+      const configPath = program.opts().config ?? CONFIG_FILE;
+      writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+
+      const output = {
+        anchorId,
+        capId,
+        digest: result.digest,
+        agentId: opts.agentId,
+        network,
+        configFile: configPath,
+      };
+
+      if (jsonMode) {
+        jsonOut(output);
+      } else {
+        console.log(`[init] anchor: ${anchorId}`);
+        console.log(`[init] cap:    ${capId}`);
+        console.log(`[init] tx digest: ${result.digest}`);
+        console.log(`[init] wrote ${configPath}`);
+      }
+    } catch (err) {
+      console.error("[init] failed:", err);
+      process.exit(1);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// log
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("log")
+  .description("Show all entries in the latest segment (git-log style)")
+  .option("-n <count>", "Show last N entries (default: all)", "")
+  .action(async (opts) => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      const cfg = readConfig(globalOpts.config);
+      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const suiClient = makeSuiClient(cfg.network);
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      const anchor = await readAnchor(suiClient, anchorId);
+
+      if (!anchor.latestBlobId || anchor.latestBlobId === "") {
+        if (jsonMode) {
+          jsonOut({ entries: [], entryCount: 0, blobId: "" });
+        } else {
+          console.log("(no checkpoints yet)");
+        }
+        return;
+      }
+
+      const jsonlText = await walrusFetchText(walrusCfg, anchor.latestBlobId);
+      let entries = parseJsonl(jsonlText);
+
+      // Apply -n limit
+      if (opts.n) {
+        const n = Number(opts.n);
+        if (n > 0) entries = entries.slice(-n);
+      }
+
+      if (jsonMode) {
+        jsonOut({
+          anchorId,
+          agentId: anchor.agentId,
+          entryCount: anchor.entryCount,
+          sessionCount: anchor.sessionCount,
+          blobId: anchor.latestBlobId,
+          entries,
+        });
+        return;
+      }
+
+      // Terminal output: one line per entry
+      console.log(
+        `anchor: ${anchorId}  agent: ${anchor.agentId}  entries: ${anchor.entryCount}  sessions: ${anchor.sessionCount}`
+      );
+      console.log(`blob:   ${anchor.latestBlobId}`);
+      console.log("");
+
+      for (const e of entries) {
+        const color = kindColor(e.kind);
+        const bodySnippet = summarizeBody(e.body);
+        console.log(
+          `${String(e.seq).padStart(6, " ")}  ${fmtTs(e.ts)}  ${color}${e.kind.padEnd(11)}${RESET}  ${e.session}  ${bodySnippet}`
+        );
+      }
+    } catch (err) {
+      console.error("[log] failed:", err);
+      process.exit(1);
+    }
+  });
+
+function summarizeBody(body: Record<string, unknown>): string {
+  const keys = Object.keys(body);
+  if (keys.length === 0) return "{}";
+  const first = keys[0];
+  const val = body[first];
+  const snippet = typeof val === "string" ? val.slice(0, 60) : JSON.stringify(val).slice(0, 60);
+  return keys.length === 1 ? `${first}=${snippet}` : `${first}=${snippet} (+${keys.length - 1})`;
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// show <seq>
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("show <seq>")
+  .description("Show full details of entry at <seq>: body, hash, prev")
+  .action(async (seqStr: string) => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    const seq = Number(seqStr);
+    if (!Number.isInteger(seq) || seq < 0) {
+      console.error("[show] seq must be a non-negative integer");
+      process.exit(1);
+    }
+
+    try {
+      const cfg = readConfig(globalOpts.config);
+      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const suiClient = makeSuiClient(cfg.network);
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      const anchor = await readAnchor(suiClient, anchorId);
+
+      if (!anchor.latestBlobId || anchor.latestBlobId === "") {
+        throw new Error("no checkpoints found for this anchor");
+      }
+
+      const jsonlText = await walrusFetchText(walrusCfg, anchor.latestBlobId);
+      const entries = parseJsonl(jsonlText);
+
+      const entry = entries.find((e) => e.seq === seq);
+      if (!entry) {
+        throw new Error(
+          `seq ${seq} not found in latest segment (seqs ${entries[0]?.seq}..${entries[entries.length - 1]?.seq})`
+        );
+      }
+
+      if (jsonMode) {
+        jsonOut(entry);
+        return;
+      }
+
+      // Pretty-print
+      const color = kindColor(entry.kind);
+      console.log(`seq:     ${entry.seq}`);
+      console.log(`ts:      ${fmtTs(entry.ts)} (${entry.ts})`);
+      console.log(`session: ${entry.session}`);
+      console.log(`kind:    ${color}${entry.kind}${RESET}`);
+      console.log(`hash:    ${entry.hash}`);
+      console.log(`prev:    ${entry.prev}`);
+      console.log(`body:`);
+      console.log(JSON.stringify(entry.body, null, 2).split("\n").map((l) => `  ${l}`).join("\n"));
+    } catch (err) {
+      console.error("[show] failed:", err);
+      process.exit(1);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// verify
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("verify")
+  .description("Fetch all segments, recompute hash chain, compare root vs anchor; exit 0 on pass, 1 on fail")
+  .action(async () => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      const cfg = readConfig(globalOpts.config);
+      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const suiClient = makeSuiClient(cfg.network);
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      const anchor = await readAnchor(suiClient, anchorId);
+
+      if (!anchor.latestBlobId || anchor.latestBlobId === "") {
+        const result = { ok: true, reason: "no checkpoints yet", entryCount: 0, anchorId };
+        if (jsonMode) {
+          jsonOut(result);
+        } else {
+          console.log("ok: no checkpoints yet");
+        }
+        return;
+      }
+
+      if (!jsonMode) {
+        console.log(`verifying anchor ${anchorId}`);
+        console.log(`fetching blob ${anchor.latestBlobId} from Walrus...`);
+      }
+
+      const jsonlText = await walrusFetchText(walrusCfg, anchor.latestBlobId);
+      const entries = parseJsonl(jsonlText);
+
+      if (!jsonMode) {
+        console.log(`loaded ${entries.length} entries, recomputing hash chain...`);
+      }
+
+      const chainResult = verifyChain(entries);
+      if (!chainResult.ok) {
+        const out = {
+          ok: false,
+          badSeq: chainResult.badSeq,
+          reason: chainResult.reason,
+          anchorId,
+          blobId: anchor.latestBlobId,
+        };
+        if (jsonMode) {
+          jsonOut(out);
+        } else {
+          console.error(`\x1b[31mFAIL\x1b[0m chain broken at seq ${chainResult.badSeq}: ${chainResult.reason}`);
+        }
+        process.exit(1);
+      }
+
+      // Compare root vs on-chain
+      const computedRoot = entries[entries.length - 1].hash;
+      const onChainRoot = anchor.rootHash;
+
+      if (computedRoot !== onChainRoot) {
+        const out = {
+          ok: false,
+          reason: `root hash mismatch: on-chain=${onChainRoot}, computed=${computedRoot}`,
+          badSeq: entries[entries.length - 1].seq,
+          anchorId,
+          blobId: anchor.latestBlobId,
+        };
+        if (jsonMode) {
+          jsonOut(out);
+        } else {
+          console.error(
+            `\x1b[31mFAIL\x1b[0m root hash mismatch at seq ${entries[entries.length - 1].seq}`
+          );
+          console.error(`  on-chain: ${onChainRoot}`);
+          console.error(`  computed: ${computedRoot}`);
+        }
+        process.exit(1);
+      }
+
+      const out = {
+        ok: true,
+        entryCount: entries.length,
+        anchorEntryCount: anchor.entryCount,
+        rootHash: computedRoot,
+        blobId: anchor.latestBlobId,
+        anchorId,
+      };
+
+      if (jsonMode) {
+        jsonOut(out);
+      } else {
+        console.log(`\x1b[32mOK\x1b[0m  ${entries.length} entries verified`);
+        console.log(`root:  ${computedRoot}`);
+        console.log(`blob:  ${anchor.latestBlobId}`);
+      }
+    } catch (err) {
+      const msg = String(err);
+      if (program.opts().json) {
+        jsonOut({ ok: false, reason: msg });
+      } else {
+        console.error("[verify] failed:", err);
+      }
+      process.exit(1);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// resume
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("resume")
+  .description("Print the latest checkpoint state JSON (for shell-scripted agents)")
+  .action(async () => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      const cfg = readConfig(globalOpts.config);
+      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const suiClient = makeSuiClient(cfg.network);
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      const result = await resumeTrace(suiClient, walrusCfg, anchorId);
+
+      const out = {
+        anchorId,
+        entryCount: result.entryCount,
+        sessionCount: result.sessionCount,
+        rootHash: result.rootHash,
+        blobId: result.blobId,
+        state: result.state,
+        tail5: result.tail(5),
+      };
+
+      if (jsonMode) {
+        jsonOut(out);
+      } else {
+        console.log(`anchor:   ${anchorId}`);
+        console.log(`entries:  ${result.entryCount}`);
+        console.log(`sessions: ${result.sessionCount}`);
+        console.log(`blob:     ${result.blobId}`);
+        console.log(`root:     ${result.rootHash}`);
+        console.log("");
+        if (result.state) {
+          console.log("state:");
+          console.log(JSON.stringify(result.state, null, 2).split("\n").map((l) => `  ${l}`).join("\n"));
+        } else {
+          console.log("state: (none)");
+        }
+        const tail = result.tail(5);
+        if (tail.length > 0) {
+          console.log("\nlast 5 entries:");
+          for (const e of tail) {
+            const color = kindColor(e.kind);
+            console.log(`  ${e.seq}  ${fmtTs(e.ts)}  ${color}${e.kind}${RESET}  ${summarizeBody(e.body)}`);
+          }
+        }
+      }
+    } catch (err) {
+      console.error("[resume] failed:", err);
+      process.exit(1);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// replay [--speed <Nx>]
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("replay")
+  .description("Terminal playback of the trace timeline")
+  .option("--speed <factor>", "Playback speed multiplier, e.g. 10x means 10x faster", "1x")
+  .action(async (opts) => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      const cfg = readConfig(globalOpts.config);
+      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const suiClient = makeSuiClient(cfg.network);
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      // Parse speed: "10x" -> 10, "2" -> 2
+      const speedStr = String(opts.speed).replace(/x$/i, "");
+      const speed = parseFloat(speedStr);
+      if (!isFinite(speed) || speed <= 0) {
+        throw new Error(`invalid speed: ${opts.speed}`);
+      }
+
+      const anchor = await readAnchor(suiClient, anchorId);
+
+      if (!anchor.latestBlobId || anchor.latestBlobId === "") {
+        if (jsonMode) {
+          jsonOut({ entries: [], message: "no checkpoints yet" });
+        } else {
+          console.log("(no checkpoints yet)");
+        }
+        return;
+      }
+
+      const jsonlText = await walrusFetchText(walrusCfg, anchor.latestBlobId);
+      const entries = parseJsonl(jsonlText);
+
+      if (entries.length === 0) {
+        if (jsonMode) {
+          jsonOut({ entries: [], message: "empty trace" });
+        } else {
+          console.log("(empty trace)");
+        }
+        return;
+      }
+
+      if (jsonMode) {
+        // JSON mode: emit all entries as array with timing metadata
+        jsonOut({
+          anchorId,
+          speed,
+          entries,
+          totalEntries: entries.length,
+          durationMs: entries[entries.length - 1].ts - entries[0].ts,
+        });
+        return;
+      }
+
+      console.log(
+        `replaying ${entries.length} entries at ${speed}x speed (Ctrl+C to stop)...`
+      );
+      console.log("");
+
+      // Replay with real timing scaled by speed factor
+      let prevTs = entries[0].ts;
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+
+        if (i > 0) {
+          const realGap = e.ts - prevTs;
+          const scaledGap = Math.floor(realGap / speed);
+          // Cap individual gap at 3s to keep replay snappy even for idle periods
+          const gap = Math.min(scaledGap, 3000);
+          if (gap > 50) {
+            await new Promise((resolve) => setTimeout(resolve, gap));
+          }
+        }
+        prevTs = e.ts;
+
+        const color = kindColor(e.kind);
+        const bodySnippet = summarizeBody(e.body);
+        console.log(
+          `${String(e.seq).padStart(6, " ")}  ${fmtTs(e.ts)}  ${color}${e.kind.padEnd(11)}${RESET}  ${e.session}  ${bodySnippet}`
+        );
+      }
+
+      console.log("\nreplay complete.");
+    } catch (err) {
+      console.error("[replay] failed:", err);
+      process.exit(1);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// checkpoint --stdin
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("checkpoint")
+  .description("Append JSONL entries from stdin, then checkpoint to Walrus + Sui")
+  .option("--stdin", "Read JSONL entries from stdin")
+  .option("--session <label>", "Session label for new entries", "cli-stdin")
+  .action(async (opts) => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      if (!opts.stdin) {
+        throw new Error("--stdin is required (pipe JSONL to stdin)");
+      }
+
+      const cfg = readConfig(globalOpts.config);
+      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const signer = loadSigner();
+      const suiClient = makeSuiClient(cfg.network);
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      // Read current anchor state to get the last seq and hash
+      const anchor = await readAnchor(suiClient, anchorId);
+      let seq = anchor.entryCount;
+      let lastHash = anchor.rootHash === "" ? GENESIS_PREV : anchor.rootHash;
+
+      // Read JSONL from stdin
+      const rl = createInterface({ input: process.stdin });
+      const inputLines: string[] = [];
+      for await (const line of rl) {
+        const trimmed = line.trim();
+        if (trimmed) inputLines.push(trimmed);
+      }
+
+      if (inputLines.length === 0) {
+        if (jsonMode) {
+          jsonOut({ ok: true, appended: 0, message: "no input" });
+        } else {
+          console.log("(no input lines, nothing to checkpoint)");
+        }
+        return;
+      }
+
+      // Parse input: each line is either a raw body JSON or a full TraceEntry
+      // If it has seq/hash fields, treat as pre-formed entry; otherwise treat as body
+      const entries: TraceEntry[] = [];
+      const session = opts.session as string;
+
+      for (const line of inputLines) {
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          throw new Error(`[checkpoint] invalid JSON line: ${line.slice(0, 80)}`);
+        }
+
+        // If it looks like a pre-formed entry with all required fields, use it as-is
+        if (
+          "seq" in parsed &&
+          "hash" in parsed &&
+          "prev" in parsed &&
+          "kind" in parsed &&
+          "ts" in parsed
+        ) {
+          entries.push(parsed as unknown as TraceEntry);
+          seq = (parsed["seq"] as number) + 1;
+          lastHash = parsed["hash"] as string;
+        } else {
+          // Treat the whole object as a body; use "kind" field if present
+          const kind = (parsed["kind"] as EntryKind) ?? "decision";
+          const body = { ...parsed };
+          delete body["kind"];
+          const entry = buildEntry(seq, Date.now(), session, kind, body, lastHash);
+          entries.push(entry);
+          seq++;
+          lastHash = entry.hash;
+        }
+      }
+
+      const fromSeq = entries[0].seq;
+      const toSeq = entries[entries.length - 1].seq + 1;
+      const rootHash = entries[entries.length - 1].hash;
+
+      if (!jsonMode) {
+        console.log(`[checkpoint] appended ${entries.length} entries (seq ${fromSeq}..${entries[entries.length - 1].seq})`);
+        console.log("[checkpoint] publishing to Walrus...");
+      }
+
+      const jsonl = entries.map((e) => JSON.stringify(e)).join("\n") + "\n";
+      const blobId = await walrusPublish(walrusCfg, jsonl);
+
+      if (!jsonMode) {
+        console.log(`[checkpoint] blob published: ${blobId}`);
+        console.log("[checkpoint] anchoring on Sui...");
+      }
+
+      const anchorCfg = {
+        network: cfg.network,
+        packageId: cfg.packageId,
+        anchorId,
+        capId: cfg.capId,
+        signer,
+      };
+      const digest = await submitCheckpoint(anchorCfg, suiClient, blobId, fromSeq, toSeq, rootHash);
+
+      const out = {
+        ok: true,
+        appended: entries.length,
+        fromSeq,
+        toSeq: toSeq - 1,
+        rootHash,
+        blobId,
+        digest,
+      };
+
+      if (jsonMode) {
+        jsonOut(out);
+      } else {
+        console.log(`[checkpoint] anchored: tx digest=${digest}`);
+        console.log(`[checkpoint] done: ${entries.length} entries, blob=${blobId}`);
+      }
+    } catch (err) {
+      console.error("[checkpoint] failed:", err);
+      process.exit(1);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// recall (only wired if sdk/src/memwal.ts exists)
+// ──────────────────────────────────────────────────────────────────────────────
+
+// memwal.ts does not exist yet (P1, requires mainnet SUI funding).
+// Per PRD and CLAUDE.md, only wire recall if sdk/src/memwal.ts exists.
+// Check at startup rather than build time so the CLI still compiles.
+const memwalPath = join(
+  new URL(import.meta.url).pathname,
+  "../../../sdk/src/memwal.ts"
+);
+if (existsSync(memwalPath)) {
+  program
+    .command("recall <query>")
+    .description("MemWal semantic search within the agent namespace")
+    .action(async (query: string) => {
+      const globalOpts = program.opts();
+      const jsonMode = Boolean(globalOpts.json);
+      console.error("[recall] MemWal bridge not yet implemented (P1, requires mainnet SUI)");
+      if (jsonMode) jsonOut({ ok: false, reason: "MemWal bridge not yet implemented" });
+      process.exit(1);
+    });
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Parse
+// ──────────────────────────────────────────────────────────────────────────────
+
+program.parseAsync(process.argv).catch((err) => {
+  console.error("[memtrace] unhandled error:", err);
+  process.exit(1);
+});
