@@ -14,3 +14,5 @@ out/
 *.swo
 *~
 .turbo/
+scripts/.e2e-*.json
+scripts/.e2e-*.jsonl

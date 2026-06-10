@@ -76,6 +76,10 @@ MEMWAL_NAMESPACE=memtrace-dev
 
 Secrets go in `.env` by the user. Never request key material in conversation; instruct the user to fill `.env` themselves.
 
+## Anti-stall rules (an agent was killed for this once)
+
+Never run watch modes or foreground servers. vitest is always `vitest run`. Dev servers start backgrounded, get curl-polled, get killed. Wrap long commands in `timeout N` (e2e 420, builds 300, tests 180).
+
 ## Definition of done (every task)
 
 1. `tsc --noEmit` clean, `sui move test` clean.

@@ -1,4 +1,194 @@
-// MemTrace SDK skeleton
-// Core implementation in Phase 2
+/**
+ * @memtrace/core: TypeScript SDK for MemTrace.
+ *
+ * Public API per PRD 4.3. Usage:
+ *
+ *   const trace = await MemTrace.open({ suiNetwork, anchorId, capId, signer, walrus });
+ *   trace.append({ kind: "decision", body: {...} });
+ *   await trace.checkpoint();
+ *   const resumed = await MemTrace.resume({ anchorId, walrus, suiNetwork });
+ *   resumed.state    -> last `state` entry body
+ *   resumed.tail(n)  -> last n entries
+ *   resumed.verify() -> recompute chain vs on-chain root, throws on mismatch
+ *
+ * MemWal bridge (remember/recall) is NOT included in this module.
+ * Reason: the MemWal relayer at relayer.memwal.ai is mainnet-only (returns
+ * network=mainnet in /config). The MemWal Move package is not deployed on Sui
+ * testnet. Creating a MemWal account requires mainnet SUI gas. The P0 trace
+ * layer (Walrus blobs + Sui testnet anchor) is fully independent of MemWal.
+ * The MemWal bridge ships as P1 once the active address is funded on mainnet.
+ * See KNOWN-RPC-ISSUES.md item 5, PRD section 13 Q1, and BUILD-PLAN Phase 5.
+ */
+
+import { SuiClient, getFullnodeUrl } from "@mysten/sui/client";
+import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
+import { TraceSession, type TraceConfig } from "./trace.js";
+import { resumeTrace, type ResumeResult } from "./resume.js";
+import { readAnchor, submitStartSession, type AnchorConfig, type AnchorState } from "./anchor.js";
+import { type WalrusConfig } from "./walrus.js";
+import type { TraceEntry, EntryKind } from "./chain.js";
+
+export { verifyChain, verifyChainWithRoot, computeEntryHash, canonicalJson, buildEntry, GENESIS_PREV } from "./chain.js";
+export type { TraceEntry, EntryKind, VerifyResult } from "./chain.js";
+export { walrusPublish, walrusFetch, walrusFetchText } from "./walrus.js";
+export type { WalrusConfig } from "./walrus.js";
+export { readAnchor, submitCheckpoint, submitStartSession, queryCheckpointEvents, makeSuiClient } from "./anchor.js";
+export type { AnchorConfig, AnchorState, CheckpointEvent } from "./anchor.js";
+export { resumeTrace } from "./resume.js";
+export type { ResumeResult } from "./resume.js";
+export { TraceSession, readSpillFile } from "./trace.js";
+export type { TraceConfig } from "./trace.js";
+
+export interface MemTraceOpenOptions {
+  suiNetwork: "testnet" | "mainnet";
+  anchorId: string;
+  capId: string;
+  /** Ed25519Keypair for checkpoint transactions. */
+  signer: Ed25519Keypair;
+  walrus: {
+    publisherUrl: string;
+    aggregatorUrl: string;
+    epochs: number;
+  };
+  packageId: string;
+  session?: string;
+  /** Starting seq (from resume, or 0 for new trace). */
+  initialSeq?: number;
+  /** Hash of last anchored entry (from resume). */
+  lastAnchoredHash?: string;
+  spillPath?: string;
+  intervalMs?: number;
+  maxBufferSize?: number;
+  /** If true, emit a start_session event on Sui and increment session_count. */
+  startSession?: boolean;
+}
+
+export interface MemTraceResumeOptions {
+  suiNetwork: "testnet" | "mainnet";
+  anchorId: string;
+  walrus: {
+    aggregatorUrl: string;
+    publisherUrl?: string;
+    epochs?: number;
+  };
+}
+
+/**
+ * Main MemTrace class. Use MemTrace.open() for a new or continuing session,
+ * or MemTrace.resume() for read-only inspection of an existing trace.
+ */
+export class MemTrace {
+  private session: TraceSession;
+  private suiClient: SuiClient;
+  private walrusCfg: WalrusConfig;
+  private anchorCfg: AnchorConfig;
+  private anchorId: string;
+
+  private constructor(
+    session: TraceSession,
+    suiClient: SuiClient,
+    walrusCfg: WalrusConfig,
+    anchorCfg: AnchorConfig
+  ) {
+    this.session = session;
+    this.suiClient = suiClient;
+    this.walrusCfg = walrusCfg;
+    this.anchorCfg = anchorCfg;
+    this.anchorId = anchorCfg.anchorId;
+  }
+
+  /**
+   * Open a MemTrace session. Reads the current anchor state from Sui,
+   * optionally emits a start_session event, and sets up the local buffer.
+   */
+  static async open(opts: MemTraceOpenOptions): Promise<MemTrace> {
+    const suiClient = new SuiClient({ url: getFullnodeUrl(opts.suiNetwork) });
+
+    const walrusCfg: WalrusConfig = {
+      publisherUrl: opts.walrus.publisherUrl,
+      aggregatorUrl: opts.walrus.aggregatorUrl,
+      epochs: opts.walrus.epochs,
+    };
+
+    const anchorCfg: AnchorConfig = {
+      network: opts.suiNetwork,
+      packageId: opts.packageId,
+      anchorId: opts.anchorId,
+      capId: opts.capId,
+      signer: opts.signer,
+    };
+
+    // Read current anchor state to get initial seq and hash
+    const anchor = await readAnchor(suiClient, opts.anchorId);
+
+    // Determine session label
+    const sessionLabel = opts.session ?? `s-${anchor.sessionCount + 1}`;
+
+    // Emit start_session if requested
+    if (opts.startSession) {
+      await submitStartSession(anchorCfg, suiClient);
+    }
+
+    const traceCfg: TraceConfig = {
+      anchorCfg,
+      walrusCfg,
+      suiClient,
+      session: sessionLabel,
+      initialSeq: opts.initialSeq ?? anchor.entryCount,
+      lastAnchoredHash: opts.lastAnchoredHash ?? anchor.rootHash,
+      spillPath: opts.spillPath,
+      intervalMs: opts.intervalMs,
+      maxBufferSize: opts.maxBufferSize,
+    };
+
+    const traceSession = new TraceSession(traceCfg);
+    traceSession.startTimer();
+
+    return new MemTrace(traceSession, suiClient, walrusCfg, anchorCfg);
+  }
+
+  /**
+   * Append an entry to the local buffer. Sync, never blocks, hash-chained.
+   */
+  append(entry: { kind: EntryKind; body: Record<string, unknown> }): TraceEntry {
+    return this.session.append(entry.kind, entry.body);
+  }
+
+  /**
+   * Perform a checkpoint: publish the current buffer to Walrus and anchor on Sui.
+   * Idempotent. Returns null if buffer is empty.
+   */
+  async checkpoint(): Promise<{ blobId: string; digest: string } | null> {
+    return this.session.checkpoint();
+  }
+
+  /**
+   * Flush all pending entries and stop the auto-checkpoint timer.
+   */
+  async flush(): Promise<{ blobId: string; digest: string } | null> {
+    return this.session.flush();
+  }
+
+  /**
+   * Read the current anchor state from Sui.
+   */
+  async anchorState(): Promise<AnchorState> {
+    return readAnchor(this.suiClient, this.anchorId);
+  }
+
+  /**
+   * Resume a trace for read-only inspection.
+   * No signer needed. Returns state, tail(n), and verify().
+   */
+  static async resume(opts: MemTraceResumeOptions): Promise<ResumeResult> {
+    const suiClient = new SuiClient({ url: getFullnodeUrl(opts.suiNetwork) });
+    const walrusCfg: WalrusConfig = {
+      publisherUrl: opts.walrus.publisherUrl ?? "https://publisher.walrus-testnet.walrus.space",
+      aggregatorUrl: opts.walrus.aggregatorUrl,
+      epochs: opts.walrus.epochs ?? 15,
+    };
+    return resumeTrace(suiClient, walrusCfg, opts.anchorId);
+  }
+}
 
 export const version = "0.1.0";
