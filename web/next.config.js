@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  output: "export",
   // Transpile the local workspace SDK so Next.js can process its ESM source
   transpilePackages: ["@memtrace/core"],
   // Suppress build warnings about server-only Node APIs from @mysten/sui in client components

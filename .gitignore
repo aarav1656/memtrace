@@ -20,3 +20,4 @@ scripts/.e2e-*.jsonl
 .memtrace-spill.jsonl
 *.tsbuildinfo
 scripts/.demo-*
+.vercel
