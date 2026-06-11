@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { readConfigReadOnly, loadEnvFile } from "./index.js";
+import { readConfigReadOnly, loadEnvFile, diffSessions } from "./index.js";
 
 const ANCHOR_FLAG = "0xaaaa000000000000000000000000000000000000000000000000000000000001";
 const ANCHOR_ENV = "0xbbbb000000000000000000000000000000000000000000000000000000000002";
@@ -145,5 +145,38 @@ describe("loadEnvFile", () => {
 
   it("is a no-op when .env is absent", () => {
     expect(() => loadEnvFile(tmp)).not.toThrow();
+  });
+});
+
+describe("diffSessions", () => {
+  const e = (kind: string, body: unknown, seq: number) => ({ kind, body, seq });
+
+  it("returns null for entry-for-entry identical sessions", () => {
+    const a = [e("decision", { x: 1 }, 0), e("action", { y: 2 }, 1)];
+    const b = [e("decision", { x: 1 }, 100), e("action", { y: 2 }, 101)];
+    expect(diffSessions(a, b)).toBeNull();
+  });
+
+  it("finds the first kind divergence", () => {
+    const a = [e("decision", { x: 1 }, 0), e("action", {}, 1)];
+    const b = [e("decision", { x: 1 }, 50), e("error", {}, 51)];
+    expect(diffSessions(a, b)).toEqual({ index: 1, reason: "kind: action vs error" });
+  });
+
+  it("finds a body divergence regardless of key order", () => {
+    const a = [e("decision", { x: 1, y: 2 }, 0)];
+    const b = [e("decision", { y: 2, x: 1 }, 9)];
+    expect(diffSessions(a, b)).toBeNull(); // canonical JSON, key order irrelevant
+    const c = [e("decision", { x: 1, y: 3 }, 9)];
+    expect(diffSessions(a, c)).toEqual({ index: 0, reason: "body differs" });
+  });
+
+  it("reports a length divergence past the common prefix", () => {
+    const a = [e("decision", { x: 1 }, 0)];
+    const b = [e("decision", { x: 1 }, 7), e("action", {}, 8)];
+    expect(diffSessions(a, b)).toEqual({
+      index: 1,
+      reason: "length: session A has 1 entries, session B has 2",
+    });
   });
 });

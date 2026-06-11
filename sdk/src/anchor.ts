@@ -239,9 +239,11 @@ export async function queryCheckpointEvents(
   const result: CheckpointEvent[] = [];
   for (const ev of events.data) {
     const fields = ev.parsedJson as Record<string, unknown>;
-    // Filter by anchor_id (the anchor ID is stored as an object ID string)
+    // Filter by anchor_id; normalize the 0x prefix on both sides (the RPC
+    // returns parsedJson IDs with the 0x prefix, callers may pass either).
+    const norm = (s: string) => s.toLowerCase().replace(/^0x/, "");
     const evAnchorId = String(fields["anchor_id"]);
-    if (evAnchorId !== anchorId.replace(/^0x/, "")) continue;
+    if (norm(evAnchorId) !== norm(anchorId)) continue;
 
     const rootHashBytes = fields["root_hash"];
     let rootHashHex = "";

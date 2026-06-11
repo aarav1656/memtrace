@@ -21,6 +21,8 @@ import {
   resumeTrace,
   verifyChain,
   buildEntry,
+  canonicalJson,
+  queryCheckpointEvents,
   GENESIS_PREV,
   makeSuiClient,
 } from "@memtrace/core";
@@ -928,6 +930,132 @@ if (existsSync(memwalPath)) {
       process.exit(1);
     });
 }
+
+// ──────────────────────────────────────────────────────────────────────────────
+// diff: compare two sessions of the same trace (PRD 4.4)
+// ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Align two sessions entry-by-entry (position within session) and find the
+ * first index where they diverge. Two entries are equal when kind and
+ * canonical body match; seq/ts/session/hash naturally differ between runs.
+ */
+export function diffSessions(
+  a: { kind: string; body: unknown; seq: number }[],
+  b: { kind: string; body: unknown; seq: number }[]
+): { index: number; reason: string } | null {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    if (a[i].kind !== b[i].kind) {
+      return { index: i, reason: `kind: ${a[i].kind} vs ${b[i].kind}` };
+    }
+    const ba = canonicalJson(a[i].body);
+    const bb = canonicalJson(b[i].body);
+    if (ba !== bb) {
+      return { index: i, reason: "body differs" };
+    }
+  }
+  if (a.length !== b.length) {
+    return {
+      index: n,
+      reason: `length: session A has ${a.length} entries, session B has ${b.length}`,
+    };
+  }
+  return null;
+}
+
+program
+  .command("diff <sessionA> <sessionB>")
+  .description(
+    "First divergent entry between two sessions of this trace (e.g. diff s-3 s-4)"
+  )
+  .option("--context <n>", "entries of context to print around the divergence", "3")
+  .action(async (sessionA: string, sessionB: string, opts) => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+      const suiClient = makeSuiClient(cfg.network);
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      // Gather every checkpointed segment for this anchor and merge by seq,
+      // so sessions older than the latest blob are still diffable.
+      const events = await queryCheckpointEvents(suiClient, cfg.packageId, cfg.anchorId, 200);
+      const forAnchor = events.filter((e) => e.anchorId === cfg.anchorId);
+      const bySeq = new Map<number, TraceEntry>();
+      for (const ev of forAnchor) {
+        try {
+          const text = await walrusFetchText(walrusCfg, ev.blobId);
+          for (const line of text.split("\n")) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            const entry = JSON.parse(trimmed) as TraceEntry;
+            bySeq.set(entry.seq, entry);
+          }
+        } catch (err) {
+          // A blob may have expired on Walrus; say so and continue with the rest.
+          console.error(`[diff] could not fetch blob ${ev.blobId} (skipping):`, err);
+        }
+      }
+      const all = [...bySeq.values()].sort((x, y) => x.seq - y.seq);
+
+      const sessions = new Set(all.map((e) => e.session));
+      const pick = (label: string) => all.filter((e) => e.session === label);
+      const entriesA = pick(sessionA);
+      const entriesB = pick(sessionB);
+      if (entriesA.length === 0 || entriesB.length === 0) {
+        const missing = entriesA.length === 0 ? sessionA : sessionB;
+        throw new Error(
+          `[diff] no entries found for session "${missing}". Available sessions: ${[...sessions].join(", ")}`
+        );
+      }
+
+      const divergence = diffSessions(entriesA, entriesB);
+
+      if (jsonMode) {
+        jsonOut({
+          sessionA,
+          sessionB,
+          entriesA: entriesA.length,
+          entriesB: entriesB.length,
+          identical: divergence === null,
+          divergence,
+        });
+        process.exit(divergence === null ? 0 : 1);
+      }
+
+      console.log(`session ${sessionA}: ${entriesA.length} entries`);
+      console.log(`session ${sessionB}: ${entriesB.length} entries`);
+      if (divergence === null) {
+        console.log(`\nidentical: sessions match entry-for-entry (kind + body)`);
+        process.exit(0);
+      }
+      const ctx = Math.max(0, parseInt(String(opts.context), 10) || 3);
+      console.log(`\nfirst divergence at session index ${divergence.index} (${divergence.reason})\n`);
+      const lo = Math.max(0, divergence.index - ctx);
+      const hi = divergence.index + ctx;
+      const cell = (e?: TraceEntry) =>
+        e ? `seq=${e.seq} ${e.kind} ${JSON.stringify(e.body).slice(0, 48)}` : "(absent)";
+      for (let i = lo; i <= hi; i++) {
+        if (i >= entriesA.length && i >= entriesB.length) break;
+        const marker = i === divergence.index ? ">>" : "  ";
+        console.log(`${marker} [${i}] A: ${cell(entriesA[i])}`);
+        console.log(`${marker}     B: ${cell(entriesB[i])}`);
+      }
+      process.exit(1);
+    } catch (err) {
+      console.error("[diff] failed:", err instanceof Error ? err.message : err);
+      process.exit(2);
+    }
+  });
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Parse
