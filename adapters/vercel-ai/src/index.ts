@@ -5,16 +5,10 @@
  *   withMemTrace(model, opts) wraps a model call, logging:
  *     - observation entry: the prompt/messages passed in
  *     - decision entry:    the completion text returned
- *   Optional recallContext (P1, requires MemWal): injects recall results as
- *   a system message before the prompt. Currently a no-op stub since MemWal
- *   requires mainnet SUI (see KNOWN-RPC-ISSUES.md #5).
  *
  * Usage (mirrors MemWal's withMemWal shape):
  *
- *   const wrappedModel = withMemTrace(modelConfig, {
- *     trace,                 // MemTrace instance
- *     recallContext: false,  // P1: not yet implemented
- *   });
+ *   const wrappedModel = withMemTrace(modelConfig, { trace });
  *   const result = await wrappedModel.generate(messages);
  *
  * The model config follows the OpenAI-compatible API used by OpenRouter,
@@ -23,6 +17,9 @@
  * This adapter is designed to work with the AI SDK v2 (ai@2.x) OpenAI-
  * compatible streaming pattern, but also exposes a plain async generate()
  * method that works without the streaming infrastructure.
+ *
+ * Note: recall-context injection (inject MemWal recall results as a system
+ * message before the prompt) arrives with the MemWal bridge (P1).
  */
 
 import type { MemTrace } from "@memtrace/core";
@@ -58,17 +55,6 @@ export interface ModelConfig {
 export interface WithMemTraceOptions {
   /** The active MemTrace session to append entries to. */
   trace: MemTrace;
-  /**
-   * If true, inject a recall context system message before the prompt.
-   * P1: requires MemWal mainnet account. Currently a documented no-op.
-   */
-  recallContext?: boolean;
-  /**
-   * Optional recall query. If recallContext=true and this is provided,
-   * it is used as the MemWal recall query. Otherwise the last user
-   * message content is used.
-   */
-  recallQuery?: string;
 }
 
 export interface GenerateResult {

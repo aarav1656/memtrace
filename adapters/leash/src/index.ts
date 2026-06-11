@@ -116,7 +116,8 @@ function loadCursorState(statePath: string): CursorState | null {
   if (!existsSync(statePath)) return null;
   try {
     return JSON.parse(readFileSync(statePath, "utf-8")) as CursorState;
-  } catch {
+  } catch (err) {
+    console.error("[leash] failed to parse cursor state file, resetting cursor:", err);
     return null;
   }
 }

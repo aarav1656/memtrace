@@ -149,7 +149,7 @@ JSON output mode (`--json`) on every command. The CLI is the demo for the develo
 
 ### 4.5 Adapters
 
-**`withMemTrace(model, opts)`** (mirrors MemWal's `withMemWal` shape): wraps a Vercel AI SDK model; every generate call logs `observation` (prompt) and `decision` (completion) entries automatically; optional `recallContext: true` injects MemWal recall results as a system message. This is the 10-minute integration story for any AI SDK app.
+**`withMemTrace(model, opts)`** (mirrors MemWal's `withMemWal` shape): wraps a Vercel AI SDK model; every generate call logs `observation` (prompt) and `decision` (completion) entries automatically. Recall-context injection (inject MemWal recall results as a system message before the prompt) arrives with the MemWal bridge (P1). This is the 10-minute integration story for any AI SDK app.
 
 **Leash adapter** (`adapters/leash`): subscribes to the Leash relay cycle, maps each policy check, order, fill, and rejection to MemTrace entries. The Leash on-chain `ActivityLog.count` cross-references the MemTrace `seq`, two independent proof systems agreeing. This adapter is how the dual-track story stays honest: Leash submits to Agentic Web on its own merits, MemTrace submits to Walrus with Leash as its first production user.
 
@@ -253,7 +253,7 @@ Two windows: left web replay, right terminal plus Sui explorer.
 - **2:00-2:40, the recall.** Terminal: `memtrace recall "what happened last time funding flipped negative"`, MemWal returns the distilled lesson from a session three days prior. "It does not just remember, it learns across sessions."
 - **2:40-3:00, the reach.** Show `withMemTrace()` wrapping a stock Vercel AI SDK agent in 4 lines. "Any agent, any framework, ten minutes to verifiable memory."
 
-The judge takeaway sentence: **Leash proves an agent cannot exceed its authority; MemTrace proves you can always know exactly what it did. Together they make autonomous agents accountable.**
+The judge takeaway sentence: **Leash proves an agent cannot exceed its authority; MemTrace proves its anchored history cannot be rewritten. Together they make autonomous agents accountable.**
 
 ## 9. Judging criteria mapping (handbook weights)
 
