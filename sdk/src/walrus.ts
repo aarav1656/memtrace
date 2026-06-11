@@ -72,8 +72,12 @@ export async function walrusPublish(
       return blobId;
     } catch (err) {
       if (attempt === retries) {
+        const message = err instanceof Error ? err.message : String(err);
         console.error(`[walrus] publish failed after ${retries + 1} attempts:`, err);
-        throw err;
+        throw new Error(
+          `[walrus] publish failed after ${retries + 1} attempts: ${message}`,
+          { cause: err }
+        );
       }
       const backoff = RETRY_BASE_MS * Math.pow(2, attempt);
       console.error(
@@ -111,8 +115,12 @@ export async function walrusFetch(
       return new Uint8Array(buf);
     } catch (err) {
       if (attempt === retries) {
+        const message = err instanceof Error ? err.message : String(err);
         console.error(`[walrus] fetch failed after ${retries + 1} attempts:`, err);
-        throw err;
+        throw new Error(
+          `[walrus] fetch failed after ${retries + 1} attempts: ${message}`,
+          { cause: err }
+        );
       }
       const backoff = RETRY_BASE_MS * Math.pow(2, attempt);
       console.error(

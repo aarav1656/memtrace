@@ -161,6 +161,7 @@ export class TraceSession {
     try {
       // Step 1: Publish segment to Walrus
       const jsonl = segment.map((e) => JSON.stringify(e)).join("\n") + "\n";
+      console.log(`[trace] WALRUS_PUT_STARTED seqs=${fromSeq}..${segment[segment.length - 1].seq} bytes=${jsonl.length}`);
       const blobId = await walrusPublish(this.cfg.walrusCfg, jsonl);
       console.log(
         `[trace] published segment blob=${blobId} seqs=${fromSeq}..${segment[segment.length - 1].seq}`
