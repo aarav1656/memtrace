@@ -11,6 +11,7 @@
 import { Command } from "commander";
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
+import { pathToFileURL } from "url";
 import { createInterface } from "readline";
 import {
   readAnchor,
@@ -56,21 +57,24 @@ function readConfig(configPath?: string): MemtraceConfig {
   }
 }
 
-function loadConfigFromEnv(): MemtraceConfig {
-  // Load .env if present
-  const envPath = join(process.cwd(), ".env");
-  if (existsSync(envPath)) {
-    const envContent = readFileSync(envPath, "utf-8");
-    for (const line of envContent.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const eqIdx = trimmed.indexOf("=");
-      if (eqIdx === -1) continue;
-      const key = trimmed.slice(0, eqIdx).trim();
-      const value = trimmed.slice(eqIdx + 1).trim();
-      if (!(key in process.env)) process.env[key] = value;
-    }
+/** Load key=value pairs from a .env file into process.env (no-op if file absent). */
+export function loadEnvFile(dir?: string): void {
+  const envPath = join(dir ?? process.cwd(), ".env");
+  if (!existsSync(envPath)) return;
+  const envContent = readFileSync(envPath, "utf-8");
+  for (const line of envContent.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const value = trimmed.slice(eqIdx + 1).trim();
+    if (!(key in process.env)) process.env[key] = value;
   }
+}
+
+function loadConfigFromEnv(): MemtraceConfig {
+  loadEnvFile();
 
   const required = (k: string): string => {
     const v = process.env[k];
@@ -90,21 +94,70 @@ function loadConfigFromEnv(): MemtraceConfig {
   };
 }
 
-function loadSigner(): Ed25519Keypair {
-  // Load .env if present (same as SDK load-env.ts)
-  const envPath = join(process.cwd(), ".env");
-  if (existsSync(envPath)) {
-    const envContent = readFileSync(envPath, "utf-8");
-    for (const line of envContent.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const eqIdx = trimmed.indexOf("=");
-      if (eqIdx === -1) continue;
-      const key = trimmed.slice(0, eqIdx).trim();
-      const value = trimmed.slice(eqIdx + 1).trim();
-      if (!(key in process.env)) process.env[key] = value;
+/**
+ * Read-only config for commands that only inspect the chain (log, show, verify, resume, replay).
+ * Requirements:
+ *   - packageId: from --package flag (highest priority), then MEMTRACE_PACKAGE_ID env, then config file
+ *   - anchorId: from --anchor flag (highest priority), then TRACE_ANCHOR_ID env, then config file
+ *   - capId / signer: NOT required
+ *
+ * Allows a clean outsider (Persona C per PRD) to run with only:
+ *   node memtrace/cli/dist/index.js verify --anchor <id> --package <pkg>
+ */
+export function readConfigReadOnly(opts: {
+  configPath?: string;
+  anchorFlag?: string;
+  packageFlag?: string;
+}): { packageId: string; anchorId: string; network: "testnet" | "mainnet"; publisherUrl: string; aggregatorUrl: string; epochs: number } {
+  // Always attempt to load .env so env vars are populated
+  loadEnvFile();
+
+  // Attempt to read config file (optional)
+  let fileConfig: MemtraceConfig | null = null;
+  const p = opts.configPath ?? join(process.cwd(), CONFIG_FILE);
+  if (existsSync(p)) {
+    try {
+      fileConfig = JSON.parse(readFileSync(p, "utf-8")) as MemtraceConfig;
+    } catch (err) {
+      // Read-only mode can proceed on flags/env, but say so out loud.
+      console.error(`[cli] ignoring malformed config file ${p}:`, err);
     }
   }
+
+  // packageId resolution: flag > env > config file > error
+  const packageId =
+    opts.packageFlag ??
+    process.env["MEMTRACE_PACKAGE_ID"] ??
+    fileConfig?.packageId;
+  if (!packageId) {
+    throw new Error(
+      "[cli] package ID required: pass --package <id> or set MEMTRACE_PACKAGE_ID"
+    );
+  }
+
+  // anchorId resolution: flag > env > config file > error
+  const anchorId =
+    opts.anchorFlag ??
+    process.env["TRACE_ANCHOR_ID"] ??
+    fileConfig?.anchorId;
+  if (!anchorId) {
+    throw new Error(
+      "[cli] anchor ID required: pass --anchor <id> or set TRACE_ANCHOR_ID"
+    );
+  }
+
+  return {
+    packageId,
+    anchorId,
+    network: ((fileConfig?.network ?? process.env["SUI_NETWORK"] ?? "testnet") as "testnet" | "mainnet"),
+    publisherUrl: fileConfig?.publisherUrl ?? process.env["WALRUS_PUBLISHER"] ?? "https://publisher.walrus-testnet.walrus.space",
+    aggregatorUrl: fileConfig?.aggregatorUrl ?? process.env["WALRUS_AGGREGATOR"] ?? "https://aggregator.walrus-testnet.walrus.space",
+    epochs: fileConfig?.epochs ?? Number(process.env["WALRUS_EPOCHS"] ?? "15"),
+  };
+}
+
+function loadSigner(): Ed25519Keypair {
+  loadEnvFile();
 
   const keystorePath =
     process.env["SUI_KEYSTORE_PATH"] ??
@@ -167,7 +220,8 @@ program
   .version("0.1.0")
   .option("--json", "Output as JSON (machine-readable)")
   .option("--config <path>", "Path to .memtrace.json (default: ./.memtrace.json)")
-  .option("--anchor <id>", "Override anchor object ID");
+  .option("--anchor <id>", "Override anchor object ID")
+  .option("--package <id>", "Deployed memtrace package ID (overrides MEMTRACE_PACKAGE_ID env)");
 
 // ──────────────────────────────────────────────────────────────────────────────
 // init
@@ -182,20 +236,7 @@ program
   .action(async (opts) => {
     const jsonMode = Boolean(program.opts().json);
     try {
-      // Load .env to get env vars
-      const envPath = join(process.cwd(), ".env");
-      if (existsSync(envPath)) {
-        const envContent = readFileSync(envPath, "utf-8");
-        for (const line of envContent.split("\n")) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith("#")) continue;
-          const eqIdx = trimmed.indexOf("=");
-          if (eqIdx === -1) continue;
-          const key = trimmed.slice(0, eqIdx).trim();
-          const value = trimmed.slice(eqIdx + 1).trim();
-          if (!(key in process.env)) process.env[key] = value;
-        }
-      }
+      loadEnvFile();
 
       const network = opts.network as "testnet" | "mainnet";
       const packageId =
@@ -306,8 +347,12 @@ program
     const globalOpts = program.opts();
     const jsonMode = Boolean(globalOpts.json);
     try {
-      const cfg = readConfig(globalOpts.config);
-      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+      const { anchorId } = cfg;
       const suiClient = makeSuiClient(cfg.network);
       const walrusCfg: WalrusConfig = {
         publisherUrl: cfg.publisherUrl,
@@ -393,8 +438,12 @@ program
     }
 
     try {
-      const cfg = readConfig(globalOpts.config);
-      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+      const { anchorId } = cfg;
       const suiClient = makeSuiClient(cfg.network);
       const walrusCfg: WalrusConfig = {
         publisherUrl: cfg.publisherUrl,
@@ -450,8 +499,12 @@ program
     const globalOpts = program.opts();
     const jsonMode = Boolean(globalOpts.json);
     try {
-      const cfg = readConfig(globalOpts.config);
-      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+      const { anchorId } = cfg;
       const suiClient = makeSuiClient(cfg.network);
       const walrusCfg: WalrusConfig = {
         publisherUrl: cfg.publisherUrl,
@@ -562,8 +615,12 @@ program
     const globalOpts = program.opts();
     const jsonMode = Boolean(globalOpts.json);
     try {
-      const cfg = readConfig(globalOpts.config);
-      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+      const { anchorId } = cfg;
       const suiClient = makeSuiClient(cfg.network);
       const walrusCfg: WalrusConfig = {
         publisherUrl: cfg.publisherUrl,
@@ -625,8 +682,12 @@ program
     const globalOpts = program.opts();
     const jsonMode = Boolean(globalOpts.json);
     try {
-      const cfg = readConfig(globalOpts.config);
-      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+      const { anchorId } = cfg;
       const suiClient = makeSuiClient(cfg.network);
       const walrusCfg: WalrusConfig = {
         publisherUrl: cfg.publisherUrl,
@@ -872,7 +933,14 @@ if (existsSync(memwalPath)) {
 // Parse
 // ──────────────────────────────────────────────────────────────────────────────
 
-program.parseAsync(process.argv).catch((err) => {
-  console.error("[memtrace] unhandled error:", err);
-  process.exit(1);
-});
+// Only parse when executed as the CLI entry point, not when imported by tests.
+const isMain =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMain) {
+  program.parseAsync(process.argv).catch((err) => {
+    console.error("[memtrace] unhandled error:", err);
+    process.exit(1);
+  });
+}

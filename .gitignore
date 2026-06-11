@@ -16,3 +16,7 @@ out/
 .turbo/
 scripts/.e2e-*.json
 scripts/.e2e-*.jsonl
+.leash-adapter-state.json
+.memtrace-spill.jsonl
+*.tsbuildinfo
+scripts/.demo-*
