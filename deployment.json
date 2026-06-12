@@ -42,5 +42,13 @@
     "createDigest": "DADZjhBCvbDBdUPgDa7fm2TzLTybSNLGAW6GxLdLs8PN",
     "agentId": "leash-adapter-testnet",
     "createdAt": "2026-06-10T20:04:34.331Z"
+  },
+  "showcase": {
+    "anchorId": "0x5bc237ff9094668f1a74d618e83d9deaeecf4c58cc13274af2f006a4d293da0f",
+    "capId": "0x3acbcc387d9b3371c5f4f3f948b985b5d9c30369bb38b129dfe7c2ab1d4da5c7",
+    "createDigest": "E8VifCwxNqRLLCUhP716Q3Acpi66smQ8LP3itsVLemGa",
+    "agentId": "sui-market-watch",
+    "createdAt": "2026-06-12T16:48:26.308Z",
+    "network": "testnet"
   }
 }

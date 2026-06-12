@@ -42,6 +42,8 @@ export { logArtifact, sha256Hex } from "./artifact.js";
 export type { ArtifactBody, LogArtifactOptions } from "./artifact.js";
 export { buildLineageGraph, renderLineageAscii } from "./lineage.js";
 export type { LineageNode, LineageEdge, LineageGraph } from "./lineage.js";
+export { loadSignerFromKeystore, loadMemTraceEnv } from "./load-env.js";
+export type { MemTraceEnv } from "./load-env.js";
 
 export interface MemTraceOpenOptions {
   suiNetwork: "testnet" | "mainnet";

@@ -18,6 +18,9 @@ scripts/.e2e-*.json
 scripts/.e2e-*.jsonl
 .leash-adapter-state.json
 .memtrace-spill.jsonl
+.showcase-spill.jsonl
+*.pid
 *.tsbuildinfo
 scripts/.demo-*
 .vercel
+.env*.local
