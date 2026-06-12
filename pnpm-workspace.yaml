@@ -1,6 +1,7 @@
 packages:
   - 'sdk'
   - 'cli'
+  - 'mcp'
   - 'adapters/vercel-ai'
   - 'adapters/leash'
   - 'web'
