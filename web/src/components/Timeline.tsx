@@ -4,6 +4,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import type { TraceEntry } from "@memtrace/core";
 import type { CheckpointEvent } from "../lib/sui";
 import { KIND_COLORS, KIND_BG } from "../lib/constants";
+import EntryCard from "./EntryCard";
 
 interface Props {
   entries: TraceEntry[];
@@ -15,125 +16,11 @@ interface Props {
   tamperedSeq?: number | null;
 }
 
-function KindBadge({ kind }: { kind: string }) {
-  const cls = KIND_BG[kind] ?? "bg-white/[0.06] text-muted border-white/[0.06]";
-  return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${cls}`}
-    >
-      {kind}
-    </span>
-  );
-}
+const ALL_KINDS = ["decision", "observation", "action", "error", "state", "artifact", "handoff"] as const;
+type Kind = typeof ALL_KINDS[number];
 
-function EntryRow({
-  entry,
-  highlighted,
-  tampered,
-}: {
-  entry: TraceEntry;
-  highlighted: boolean;
-  tampered?: boolean;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const ts = new Date(entry.ts).toISOString().replace("T", " ").slice(0, 23);
-
-  return (
-    <div
-      className={`border-b border-white/[0.04] transition-colors duration-150 ${
-        tampered
-          ? "bg-danger/[0.06] border-l-2 border-l-danger/60"
-          : highlighted
-          ? "bg-white/[0.04]"
-          : "hover:bg-white/[0.02]"
-      }`}
-    >
-      <button
-        onClick={() => setExpanded((v) => !v)}
-        className="w-full text-left flex items-center gap-3 px-4 py-2.5"
-      >
-        {/* seq */}
-        <span className="font-mono text-xs text-muted tabular-nums w-12 shrink-0 text-right">
-          {entry.seq}
-        </span>
-
-        {/* kind color bar */}
-        <span
-          className="w-1 h-4 rounded-full shrink-0"
-          style={{ backgroundColor: KIND_COLORS[entry.kind] ?? "#6b7280" }}
-        />
-
-        {/* kind badge */}
-        <KindBadge kind={entry.kind} />
-
-        {/* session */}
-        <span className="text-xs text-muted shrink-0 font-mono">
-          {entry.session}
-        </span>
-
-        {/* body summary */}
-        <span className="text-sm text-fg/70 truncate flex-1 text-left">
-          {summarizeBody(entry.body)}
-        </span>
-
-        {/* timestamp */}
-        <span className="font-mono text-xs text-muted shrink-0">{ts}</span>
-
-        {/* tamper marker */}
-        {tampered && (
-          <span
-            className="shrink-0 text-danger text-xs font-mono font-bold"
-            title="Chain broken here during tamper test"
-          >
-            ✕ broken
-          </span>
-        )}
-
-        {/* expand toggle */}
-        <span className="text-muted text-xs shrink-0 font-mono">
-          {expanded ? "▲" : "▼"}
-        </span>
-      </button>
-
-      {expanded && (
-        <div className="px-4 pb-3 pt-1">
-          <div className="bg-bg/50 border border-white/[0.06] rounded-lg p-4 overflow-x-auto">
-            <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs font-mono mb-3">
-              <span className="text-muted">hash</span>
-              <span className="text-fg/60 break-all">{entry.hash}</span>
-              <span className="text-muted">prev</span>
-              <span className="text-fg/60 break-all">{entry.prev}</span>
-            </div>
-            <pre className="text-xs text-fg/80 whitespace-pre-wrap break-all leading-relaxed">
-              {JSON.stringify(entry.body, null, 2)}
-            </pre>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function summarizeBody(body: Record<string, unknown>): string {
-  if (!body || typeof body !== "object") return "";
-  const keys = Object.keys(body);
-  if (keys.length === 0) return "{}";
-  // Show first meaningful field
-  for (const key of ["message", "text", "action", "reason", "summary", "note"]) {
-    if (body[key] && typeof body[key] === "string") {
-      const v = body[key] as string;
-      return v.length > 80 ? v.slice(0, 80) + "…" : v;
-    }
-  }
-  // Fall back to first string value
-  for (const key of keys) {
-    if (typeof body[key] === "string") {
-      const v = body[key] as string;
-      return `${key}: ${v.length > 70 ? v.slice(0, 70) + "…" : v}`;
-    }
-  }
-  return JSON.stringify(body).slice(0, 80);
-}
+/** Story mode: only these kinds visible */
+const STORY_KINDS: Set<string> = new Set(["decision", "action"]);
 
 export default function Timeline({
   entries,
@@ -144,6 +31,8 @@ export default function Timeline({
   tamperedSeq,
 }: Props) {
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
+  const [storyMode, setStoryMode] = useState(false);
+  const [kindFilter, setKindFilter] = useState<Set<Kind>>(new Set());
   const listRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
 
@@ -165,24 +54,46 @@ export default function Timeline({
     setScrubIndex(pct === 100 ? 99 : pct);
   }, [tamperedSeq, entries]);
 
+  const toggleKindFilter = useCallback((kind: Kind) => {
+    setKindFilter((prev) => {
+      const next = new Set(prev);
+      if (next.has(kind)) {
+        next.delete(kind);
+      } else {
+        next.add(kind);
+      }
+      return next;
+    });
+  }, []);
+
+  const clearFilters = useCallback(() => {
+    setKindFilter(new Set());
+    setStoryMode(false);
+  }, []);
+
+  // Apply filters: story mode takes precedence
+  const filteredEntries = storyMode
+    ? entries.filter((e) => STORY_KINDS.has(e.kind))
+    : kindFilter.size > 0
+    ? entries.filter((e) => kindFilter.has(e.kind as Kind))
+    : entries;
+
   // Determine visible range based on scrubber position
   const visibleEntries = (() => {
-    if (scrubIndex === null || entries.length === 0) {
-      // Show last 100 by default (live tail)
-      return entries.slice(-100);
+    if (scrubIndex === null || filteredEntries.length === 0) {
+      return filteredEntries.slice(-100);
     }
-    // Show up to 100 entries centered around scrub point
-    const idx = Math.round((scrubIndex / 100) * (totalEntries - 1));
+    const idx = Math.round((scrubIndex / 100) * (filteredEntries.length - 1));
     const half = 50;
     const start = Math.max(0, idx - half);
-    const end = Math.min(totalEntries, idx + half);
-    return entries.slice(start, end);
+    const end = Math.min(filteredEntries.length, idx + half);
+    return filteredEntries.slice(start, end);
   })();
 
   const highlightSeq = (() => {
-    if (scrubIndex === null || entries.length === 0) return null;
-    const idx = Math.round((scrubIndex / 100) * (totalEntries - 1));
-    return entries[idx]?.seq ?? null;
+    if (scrubIndex === null || filteredEntries.length === 0) return null;
+    const idx = Math.round((scrubIndex / 100) * (filteredEntries.length - 1));
+    return filteredEntries[idx]?.seq ?? null;
   })();
 
   const handleScrubberInput = useCallback(
@@ -196,6 +107,9 @@ export default function Timeline({
   // Build session segments for the visual track
   const sessionSegments = buildSessionSegments(entries);
 
+  // Count per kind for filter badges
+  const kindCounts = countByKind(entries);
+
   return (
     <div className="bg-surface border border-white/[0.06] rounded-xl overflow-hidden">
       {/* Header */}
@@ -208,22 +122,77 @@ export default function Timeline({
           {!loading && entries.length > 0 && (
             <span className="text-xs text-muted tabular-nums font-mono">
               {entries.length.toLocaleString()} entries
+              {filteredEntries.length !== entries.length && (
+                <span className="text-accent-hi"> ({filteredEntries.length.toLocaleString()} shown)</span>
+              )}
             </span>
           )}
         </div>
-        <button
-          onClick={onToggleLiveTail}
-          className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-medium border transition-colors duration-150 ${
-            liveTailEnabled
-              ? "bg-success/10 text-success border-success/20 hover:bg-success/20"
-              : "bg-white/[0.02] text-muted border-white/[0.06] hover:bg-white/[0.06]"
-          }`}
-        >
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${liveTailEnabled ? "bg-success animate-pulse" : "bg-muted"}`}
-          />
-          {liveTailEnabled ? "live" : "paused"}
-        </button>
+        <div className="flex items-center gap-2">
+          {/* Story mode toggle */}
+          <button
+            onClick={() => { setStoryMode((v) => !v); setKindFilter(new Set()); }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium border transition-colors duration-150 ${
+              storyMode
+                ? "bg-blue-500/10 text-blue-400 border-blue-500/20 hover:bg-blue-500/20"
+                : "bg-white/[0.02] text-muted border-white/[0.06] hover:bg-white/[0.06]"
+            }`}
+            title="Show only decisions and actions (the agent's narrative)"
+          >
+            {storyMode ? "story" : "story"}
+          </button>
+
+          {/* Live tail toggle */}
+          <button
+            onClick={onToggleLiveTail}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-medium border transition-colors duration-150 ${
+              liveTailEnabled
+                ? "bg-success/10 text-success border-success/20 hover:bg-success/20"
+                : "bg-white/[0.02] text-muted border-white/[0.06] hover:bg-white/[0.06]"
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${liveTailEnabled ? "bg-success animate-pulse" : "bg-muted"}`}
+            />
+            {liveTailEnabled ? "live" : "paused"}
+          </button>
+        </div>
+      </div>
+
+      {/* Kind filter bar */}
+      <div className="px-6 py-3 border-b border-white/[0.04] flex items-center gap-2 flex-wrap">
+        {ALL_KINDS.map((kind) => {
+          const count = kindCounts[kind] ?? 0;
+          if (count === 0) return null;
+          const active = kindFilter.has(kind);
+          const bg = KIND_BG[kind] ?? "bg-white/[0.06] text-muted border-white/[0.06]";
+          return (
+            <button
+              key={kind}
+              onClick={() => { toggleKindFilter(kind); setStoryMode(false); }}
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-all duration-150 ${
+                active
+                  ? bg
+                  : "bg-transparent text-muted/60 border-white/[0.04] hover:border-white/[0.12] hover:text-muted"
+              }`}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: KIND_COLORS[kind] ?? "#6b7280" }}
+              />
+              {kind}
+              <span className="font-mono tabular-nums text-[10px] opacity-70">{count}</span>
+            </button>
+          );
+        })}
+        {(kindFilter.size > 0 || storyMode) && (
+          <button
+            onClick={clearFilters}
+            className="text-xs text-muted/50 hover:text-muted transition-colors ml-1"
+          >
+            clear
+          </button>
+        )}
       </div>
 
       {/* Session track + scrubber */}
@@ -279,13 +248,9 @@ export default function Timeline({
         />
 
         <div className="flex justify-between mt-1">
-          <span className="text-xs font-mono text-muted">
-            seq 0
-          </span>
+          <span className="text-xs font-mono text-muted">seq 0</span>
           {highlightSeq !== null && (
-            <span className="text-xs font-mono text-accent-hi">
-              seq {highlightSeq}
-            </span>
+            <span className="text-xs font-mono text-accent-hi">seq {highlightSeq}</span>
           )}
           <span className="text-xs font-mono text-muted">
             seq {entries.length > 0 ? entries[entries.length - 1].seq : 0}
@@ -297,29 +262,40 @@ export default function Timeline({
       <div
         ref={listRef}
         className="overflow-y-auto"
-        style={{ maxHeight: "480px" }}
+        style={{ maxHeight: "520px" }}
       >
         {loading && visibleEntries.length === 0 && (
           <div className="flex flex-col gap-2 p-6">
             {Array.from({ length: 8 }).map((_, i) => (
               <div
                 key={i}
-                className="h-9 rounded bg-white/[0.03] animate-pulse"
+                className="h-16 rounded bg-white/[0.03] animate-pulse"
               />
             ))}
           </div>
         )}
 
-        {!loading && visibleEntries.length === 0 && (
+        {!loading && visibleEntries.length === 0 && filteredEntries.length === 0 && entries.length > 0 && (
           <div className="p-12 text-center">
             <p className="text-muted text-sm">
-              No entries found. Check anchor status above.
+              No {kindFilter.size > 0 ? Array.from(kindFilter).join(", ") : ""} entries in this view.
+            </p>
+            <button onClick={clearFilters} className="text-xs text-accent-hi mt-2 hover:text-fg transition-colors">
+              Clear filter
+            </button>
+          </div>
+        )}
+
+        {!loading && visibleEntries.length === 0 && entries.length === 0 && (
+          <div className="p-12 text-center">
+            <p className="text-muted text-sm">
+              The trace is quiet. Waiting for the agent to speak.
             </p>
           </div>
         )}
 
         {visibleEntries.map((entry) => (
-          <EntryRow
+          <EntryCard
             key={entry.seq}
             entry={entry}
             highlighted={entry.seq === highlightSeq}
@@ -361,6 +337,14 @@ function buildSessionSegments(entries: TraceEntry[]): SessionSegment[] {
   return segments;
 }
 
+function countByKind(entries: TraceEntry[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const e of entries) {
+    counts[e.kind] = (counts[e.kind] ?? 0) + 1;
+  }
+  return counts;
+}
+
 const SESSION_PALETTE = [
   "#3b82f6",
   "#6366f1",
@@ -375,9 +359,8 @@ const SESSION_PALETTE = [
 function sessionColor(sessionLabel: string): string {
   const num = parseInt(sessionLabel.replace(/^s-/, ""), 10);
   if (!isNaN(num)) {
-    return SESSION_PALETTE[num % SESSION_PALETTE.length] + "55"; // semi-transparent
+    return SESSION_PALETTE[num % SESSION_PALETTE.length] + "55";
   }
-  // Hash the session string for consistent color
   let h = 0;
   for (let i = 0; i < sessionLabel.length; i++) h = (h * 31 + sessionLabel.charCodeAt(i)) | 0;
   return SESSION_PALETTE[Math.abs(h) % SESSION_PALETTE.length] + "55";

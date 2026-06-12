@@ -43,6 +43,7 @@ export const KIND_COLORS: Record<string, string> = {
   error: "#ef4444",
   state: "#f59e0b",
   handoff: "#a855f7",
+  artifact: "#06b6d4",
 };
 
 export const KIND_BG: Record<string, string> = {
@@ -52,4 +53,5 @@ export const KIND_BG: Record<string, string> = {
   error: "bg-red-500/10 text-red-400 border-red-500/20",
   state: "bg-amber-500/10 text-amber-400 border-amber-500/20",
   handoff: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+  artifact: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
 };

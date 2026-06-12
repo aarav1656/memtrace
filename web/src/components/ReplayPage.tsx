@@ -14,7 +14,16 @@ import { ANCHOR_ID, suiscanObjectUrl } from "../lib/constants";
 /** How often to poll anchor for live tail updates (ms) */
 const LIVE_POLL_MS = 15_000;
 
+/** Read ?anchor= from the URL, falling back to the default ANCHOR_ID */
+function getActiveAnchorId(): string {
+  if (typeof window === "undefined") return ANCHOR_ID;
+  const params = new URLSearchParams(window.location.search);
+  const a = params.get("anchor");
+  return a && a.startsWith("0x") ? a : ANCHOR_ID;
+}
+
 export default function ReplayPage() {
+  const [anchorId, setAnchorId] = useState<string>(ANCHOR_ID);
   const [anchor, setAnchor] = useState<AnchorState | null>(null);
   const [checkpoints, setCheckpoints] = useState<CheckpointEvent[]>([]);
   const [entries, setEntries] = useState<TraceEntry[]>([]);
@@ -27,12 +36,18 @@ export default function ReplayPage() {
   const lastBlobIdRef = useRef<string>("");
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Read ?anchor= from URL on mount (client-only)
+  useEffect(() => {
+    const id = getActiveAnchorId();
+    setAnchorId(id);
+  }, []);
+
   /** Load the anchor state and checkpoint events */
-  const loadAnchor = useCallback(async () => {
+  const loadAnchor = useCallback(async (id: string) => {
     try {
       const [anchorState, events] = await Promise.all([
-        readAnchorState(),
-        queryCheckpointEvents(),
+        readAnchorState(id),
+        queryCheckpointEvents(id),
       ]);
       setAnchor(anchorState);
       setCheckpoints(events);
@@ -66,17 +81,27 @@ export default function ReplayPage() {
     }
   }, []);
 
-  /** Initial load */
+  /** Initial load — re-runs when anchorId changes */
   useEffect(() => {
     let cancelled = false;
+    // Reset state when anchor changes
+    setAnchor(null);
+    setCheckpoints([]);
+    setEntries([]);
+    lastBlobIdRef.current = "";
+    setAnchorLoading(true);
+    setEntriesLoading(true);
+    setAnchorError(null);
+    setEntriesError(null);
+
     (async () => {
-      const anchorState = await loadAnchor();
+      const anchorState = await loadAnchor(anchorId);
       if (!cancelled && anchorState) {
         await loadEntries(anchorState);
       }
     })();
     return () => { cancelled = true; };
-  }, [loadAnchor, loadEntries]);
+  }, [anchorId, loadAnchor, loadEntries]);
 
   /** Live tail polling */
   useEffect(() => {
@@ -89,7 +114,7 @@ export default function ReplayPage() {
     }
 
     const poll = async () => {
-      const anchorState = await loadAnchor();
+      const anchorState = await loadAnchor(anchorId);
       if (anchorState) {
         await loadEntries(anchorState);
       }
@@ -105,7 +130,7 @@ export default function ReplayPage() {
         pollTimerRef.current = null;
       }
     };
-  }, [liveTailEnabled, loadAnchor, loadEntries]);
+  }, [liveTailEnabled, loadAnchor, loadEntries, anchorId]);
 
   const toggleLiveTail = useCallback(() => {
     setLiveTailEnabled((v) => !v);
@@ -117,16 +142,24 @@ export default function ReplayPage() {
         {/* Page header */}
         <header className="mb-8">
           <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-xl font-semibold text-fg tracking-tight">
-                MemTrace
-              </h1>
-              <p className="text-muted text-sm mt-1">
-                Verifiable agent memory timeline, powered by Walrus and Sui.
-              </p>
+            <div className="flex items-center gap-6">
+              <div>
+                <h1 className="text-xl font-semibold text-fg tracking-tight">
+                  MemTrace
+                </h1>
+                <p className="text-muted text-sm mt-1">
+                  Verifiable agent memory timeline, powered by Walrus and Sui.
+                </p>
+              </div>
+              <a
+                href="/agents"
+                className="text-xs text-muted hover:text-fg transition-colors border border-white/[0.08] rounded px-2.5 py-1 hover:border-white/[0.16]"
+              >
+                all agents
+              </a>
             </div>
             <a
-              href={suiscanObjectUrl(ANCHOR_ID)}
+              href={suiscanObjectUrl(anchorId)}
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs text-muted hover:text-fg transition-colors font-mono"
@@ -188,7 +221,7 @@ function InfoPanel({
     <div className="bg-surface border border-white/[0.06] rounded-xl p-6">
       <h3 className="text-fg font-semibold text-sm mb-4">Checkpoints</h3>
       {checkpoints.length === 0 ? (
-        <p className="text-muted text-xs">No checkpoint events found.</p>
+        <p className="text-muted text-xs">No checkpoints anchored yet for this trace.</p>
       ) : (
         <div className="flex flex-col gap-2">
           {checkpoints
