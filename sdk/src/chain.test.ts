@@ -179,6 +179,55 @@ describe("verifyChainWithRoot", () => {
   });
 });
 
+describe("artifact kind in EntryKind union", () => {
+  it("buildEntry accepts 'artifact' as kind", () => {
+    const entry = buildEntry(
+      0,
+      1718064000000,
+      "s-1",
+      "artifact",
+      {
+        role: "output",
+        blobId: "tZXVxMmz7HxVO0eY43sJ-YI8CW3IZZkFcpNKHOGHk8Q",
+        contentHash: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+        label: "dataset",
+      },
+      GENESIS_PREV
+    );
+    expect(entry.kind).toBe("artifact");
+    expect(entry.hash).toHaveLength(64);
+    expect(entry.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("artifact entries pass verifyChain", () => {
+    const entries: TraceEntry[] = [];
+    let lastHash = GENESIS_PREV;
+    const kinds = ["decision", "artifact", "artifact", "observation"] as const;
+    for (let i = 0; i < kinds.length; i++) {
+      const body =
+        kinds[i] === "artifact"
+          ? {
+              role: i === 1 ? "output" : "input",
+              blobId: `blob-${i}`,
+              contentHash: "a".repeat(64),
+              label: `step-${i}`,
+            }
+          : { x: i };
+      const e = buildEntry(i, 1000 + i, "s-1", kinds[i], body, lastHash);
+      entries.push(e);
+      lastHash = e.hash;
+    }
+    expect(verifyChain(entries).ok).toBe(true);
+  });
+
+  it("artifact kind does NOT change golden entry hashes (hashing is untouched)", () => {
+    // Adding 'artifact' to the union is a TypeScript type change only.
+    // The hash function does not change. Golden fixture must still pass.
+    const e = buildEntry(0, 1718064000000, "s-1", "decision", { signal: "buy", confidence: 0.85, asset: "BTC" }, GENESIS_PREV);
+    expect(e.hash).toBe("c371b9122e5272cc70025c282460791c015da9d8073ef1e7d8ccd4e5dc40677b");
+  });
+});
+
 describe("chain-golden.jsonl fixture", () => {
   it("fixture has exactly 20 entries", () => {
     expect(goldenEntries).toHaveLength(20);

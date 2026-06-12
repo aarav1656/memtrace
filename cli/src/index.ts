@@ -17,12 +17,15 @@ import {
   readAnchor,
   submitCheckpoint,
   walrusPublish,
+  walrusFetch,
   walrusFetchText,
   resumeTrace,
   verifyChain,
   buildEntry,
   canonicalJson,
   queryCheckpointEvents,
+  buildLineageGraph,
+  renderLineageAscii,
   GENESIS_PREV,
   makeSuiClient,
 } from "@memtrace/core";
@@ -261,10 +264,12 @@ program
 
       // Build create transaction
       const { Transaction } = await import("@mysten/sui/transactions");
+      // trace::create(agent_id: String, clock: &Clock, ctx) - clock is 0x6
+      const SUI_CLOCK = "0x6";
       const tx = new Transaction();
       tx.moveCall({
         target: `${packageId}::trace::create`,
-        arguments: [tx.pure.string(opts.agentId)],
+        arguments: [tx.pure.string(opts.agentId), tx.object(SUI_CLOCK)],
       });
 
       const result = await suiClient.signAndExecuteTransaction({
@@ -1054,6 +1059,110 @@ program
     } catch (err) {
       console.error("[diff] failed:", err instanceof Error ? err.message : err);
       process.exit(2);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// lineage [--anchor X]
+// Walks artifact entries; for inputs with producedByAnchor/producedBySeq,
+// recursively fetches the referenced anchor and verifies hash+blobId match.
+// Prints ASCII DAG. --json emits the graph. Exit 1 on any broken edge.
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("lineage")
+  .description(
+    "Verify artifact input-output lineage across pipeline stages; prints ASCII DAG"
+  )
+  .action(async () => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+
+    try {
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      // BFS: start from the root anchor, discover all producer anchors referenced
+      // by input artifact entries. Re-use the package + walrus from global config
+      // for all anchors (they live on the same network).
+      const rootAnchorId = cfg.anchorId;
+      const visited = new Set<string>();
+      const queue: string[] = [rootAnchorId];
+      const tracesByAnchor = new Map<string, TraceEntry[]>();
+
+      while (queue.length > 0) {
+        const anchorId = queue.shift()!;
+        if (visited.has(anchorId)) continue;
+        visited.add(anchorId);
+
+        const suiClient = makeSuiClient(cfg.network);
+        const anchor = await readAnchor(suiClient, anchorId);
+
+        if (!anchor.latestBlobId || anchor.latestBlobId === "") {
+          if (!jsonMode) {
+            console.log(`[lineage] anchor ${anchorId.slice(0, 16)}... has no checkpoints yet`);
+          }
+          tracesByAnchor.set(anchorId, []);
+          continue;
+        }
+
+        const jsonlText = await walrusFetchText(walrusCfg, anchor.latestBlobId);
+        const entries = parseJsonl(jsonlText);
+        tracesByAnchor.set(anchorId, entries);
+
+        // Discover producer anchors referenced in input artifact entries
+        for (const entry of entries) {
+          if (entry.kind !== "artifact") continue;
+          const body = entry.body as Record<string, unknown>;
+          if (body["role"] !== "input") continue;
+          const producerAnchor = body["producedByAnchor"];
+          if (typeof producerAnchor === "string" && !visited.has(producerAnchor)) {
+            queue.push(producerAnchor);
+          }
+        }
+      }
+
+      const graph = buildLineageGraph(tracesByAnchor);
+
+      if (jsonMode) {
+        // Serialize the graph: convert Map to arrays for JSON output
+        const nodesArr = [...graph.nodes.entries()].map(([id, node]) => ({
+          anchorId: id,
+          artifactCount: node.artifacts.length,
+          artifacts: node.artifacts.map((e) => ({
+            seq: e.seq,
+            body: e.body,
+          })),
+        }));
+        jsonOut({
+          rootAnchor: rootAnchorId,
+          nodes: nodesArr,
+          edges: graph.edges,
+          allVerified: graph.allVerified,
+          brokenEdgeCount: graph.brokenEdges.length,
+        });
+        process.exit(graph.allVerified ? 0 : 1);
+      }
+
+      console.log(renderLineageAscii(graph));
+      process.exit(graph.allVerified ? 0 : 1);
+    } catch (err) {
+      const msg = String(err);
+      if (program.opts().json) {
+        jsonOut({ ok: false, reason: msg });
+      } else {
+        console.error("[lineage] failed:", err);
+      }
+      process.exit(1);
     }
   });
 

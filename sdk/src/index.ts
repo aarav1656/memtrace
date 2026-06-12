@@ -38,6 +38,10 @@ export { resumeTrace } from "./resume.js";
 export type { ResumeResult } from "./resume.js";
 export { TraceSession, readSpillFile } from "./trace.js";
 export type { TraceConfig } from "./trace.js";
+export { logArtifact, sha256Hex } from "./artifact.js";
+export type { ArtifactBody, LogArtifactOptions } from "./artifact.js";
+export { buildLineageGraph, renderLineageAscii } from "./lineage.js";
+export type { LineageNode, LineageEdge, LineageGraph } from "./lineage.js";
 
 export interface MemTraceOpenOptions {
   suiNetwork: "testnet" | "mainnet";

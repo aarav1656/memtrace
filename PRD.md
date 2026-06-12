@@ -61,7 +61,7 @@ A **trace** is an append-only sequence of **entries**. An entry:
   "seq": 412,                  // monotonic, gapless, starts at 0
   "ts": 1718064000123,         // unix ms
   "session": "s-7",            // increments on each process boot
-  "kind": "decision",          // decision | observation | action | error | state | handoff
+  "kind": "decision",          // decision | observation | action | error | state | handoff | artifact
   "body": { ... },             // agent-defined payload, JSON
   "prev": "ab3f…",             // hex blake2b-256 hash of previous entry (32 bytes), genesis = 0x00*32
   "hash": "9c1e…"              // blake2b-256 over canonical-JSON(entry without `hash`)
@@ -71,6 +71,37 @@ A **trace** is an append-only sequence of **entries**. An entry:
 Canonical JSON: sorted keys, no whitespace, UTF-8. The hash chain makes any retroactive edit detectable: change entry N and every hash from N forward breaks against the anchored root.
 
 A **segment** is a JSONL file of entries `[from_seq .. to_seq]`, published as one Walrus blob. A **checkpoint** additionally embeds a compact `state` entry (agent-defined resume snapshot: open positions, cursors, strategy params) so resume does not require replaying the full history.
+
+#### Artifact kind body convention (ArtifactChain, ROADMAP-V2 item 6)
+
+Entries with `"kind": "artifact"` record a Walrus blob that was either produced or consumed by this pipeline stage. The body schema:
+
+```jsonc
+{
+  "role": "input",                   // "input" = consumed by this stage; "output" = produced
+  "blobId": "tZXVx…",               // Walrus blob ID (base64url, RFC 4648 no padding)
+  "contentHash": "2cf24d…",          // hex sha256 of blob bytes (64 chars, 32 bytes)
+  "producedByAnchor": "0xabcd…",     // optional: anchor that produced this blob
+  "producedBySeq": 5,                // optional: seq of the output artifact entry in that anchor
+  "label": "sui-price-history"       // optional: human-readable name
+}
+```
+
+Hash algorithm note: `contentHash` uses sha256 (not blake2b-256) because it is applied to arbitrary blob bytes rather than canonical entry JSON. The chain hash linking entries together remains blake2b-256 as frozen in the spec above. Adding the `artifact` kind to the `EntryKind` union is a TypeScript type change only and does NOT affect the chain hash computation; golden fixture vectors are unchanged.
+
+`logArtifact(session, walrusCfg, opts)` in `@memtrace/core`:
+- If `opts.bytes` is given: publishes bytes to Walrus, computes `contentHash` from those same bytes, appends the entry.
+- If `opts.blobId` is given: fetches the blob from the Walrus aggregator and computes `contentHash` from the fetched bytes before appending. No unverified claims enter the trace.
+
+`memtrace lineage [--anchor X]`:
+- Walks the target anchor's artifact entries.
+- For each `input` entry with `producedByAnchor`/`producedBySeq`, recursively fetches that anchor's trace and resolves the referenced output entry.
+- Verified edge: `blobId` and `contentHash` match between producer and consumer.
+- Broken edge: any mismatch, printed in red; exit 1.
+- Prints an ASCII DAG of stage anchors as nodes and blob edges as arrows with hash-match status.
+- `--json` emits the full graph object.
+
+Honest claim: lineage verification proves blob identity across pipeline stages. It does NOT prove that the blob contents are semantically correct, complete, or that the agent made good decisions.
 
 ### 4.2 Move package (`memtrace::trace`)
 

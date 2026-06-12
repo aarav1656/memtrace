@@ -17,6 +17,25 @@
     "ts": 1781075306461
   },
   "deployedAt": "2026-06-10",
+  "artifactPipeline": {
+    "runAt": "2026-06-12",
+    "c1Anchor": "0x351b274a9984081aaf0f4c075fbfa44297c1bdcee6f46a56e22e43d0954fdc43",
+    "c1Cap": "0x45730c25f11a9a3bcb30c298627d62a859a6ebc2eeb06abde8a0df840a748750",
+    "c1Blob": "X3czoauDMGwd4IZH1haj9ycdmgVYVhV5bNf-IvNiTlc",
+    "c1Agent": "artifact-collector",
+    "c2Anchor": "0x5f80ae608ced4e5b096d96ca10af12cf04e006044df817449fb08e85e47e209f",
+    "c2Cap": "0x7a9a59e4ff5570850055e5f62aded6a1988f53dd7bad627793aa640c65f17c60",
+    "c2Blob": "ZL1p2N1UqA5B19-pbUFYco8942CIqmj9de1_C_q6hcs",
+    "c2Agent": "artifact-analyzer",
+    "c3Anchor": "0x10491e47a79816ef832bfc2be671780fe90d90be1bfabaece245e08a8bdfddea",
+    "c3Cap": "0x7a8d209b1660b6351dc1787e0e7c17a01334a12d681e17f9368e867787f66387",
+    "c3Blob": "TPYcn4cz-1gjRd88VTBRAZt6XDLROpTozX2Z5_W1gzE",
+    "c3Agent": "artifact-reporter",
+    "tamperAnchor": "0xa78294befb824042e390767a9479906af31333951561e44f1f7d46a9b437e1bb",
+    "tamperOrigHash": "5829abeac6f98b8d655cec2fcf06fbe347e0ec1292030d5239a4746d3be1f0d0",
+    "tamperMutatedHash": "a829abeac6f98b8d655cec2fcf06fbe347e0ec1292030d5239a4746d3be1f0d0",
+    "walrusAggregator": "https://aggregator.walrus-testnet.walrus.space"
+  },
   "leashAdapter": {
     "anchorId": "0x378e5c489a1bd87a18b59472d1a400c589dae06b5f863a018579f65d4ab6cb5a",
     "capId": "0x4a629610c68c78910d7b65430ec8b64f604bd38ed6d89be2baf598dc6ee5d5f5",

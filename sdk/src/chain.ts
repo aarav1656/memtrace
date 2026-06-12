@@ -20,7 +20,8 @@ export type EntryKind =
   | "action"
   | "error"
   | "state"
-  | "handoff";
+  | "handoff"
+  | "artifact";
 
 export interface TraceEntry {
   seq: number;
