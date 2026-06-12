@@ -72,6 +72,16 @@ Canonical JSON: sorted keys, no whitespace, UTF-8. The hash chain makes any retr
 
 A **segment** is a JSONL file of entries `[from_seq .. to_seq]`, published as one Walrus blob. A **checkpoint** additionally embeds a compact `state` entry (agent-defined resume snapshot: open positions, cursors, strategy params) so resume does not require replaying the full history.
 
+#### Semantic body conventions (UI renders these richly; hashing unchanged)
+
+Agents SHOULD shape bodies as follows; unknown shapes degrade gracefully to raw JSON:
+
+- `decision`: `{ action: string, reason: string, confidence?: number (0-1), inputs?: object, alternatives?: string[] }`
+- `observation`: `{ source: string, data: object, summary?: string }`
+- `action`: `{ action: string, target?: string, params?: object, result?: "ok"|"failed", detail?: string }`
+- `error`: `{ message: string, scope?: string, recoverable?: boolean }`
+- `state`: agent-defined resume snapshot (free-form)
+
 #### Artifact kind body convention (ArtifactChain, ROADMAP-V2 item 6)
 
 Entries with `"kind": "artifact"` record a Walrus blob that was either produced or consumed by this pipeline stage. The body schema:
