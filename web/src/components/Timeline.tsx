@@ -11,6 +11,8 @@ interface Props {
   loading: boolean;
   liveTailEnabled: boolean;
   onToggleLiveTail: () => void;
+  /** seq of the entry that broke the chain during tamper test */
+  tamperedSeq?: number | null;
 }
 
 function KindBadge({ kind }: { kind: string }) {
@@ -27,9 +29,11 @@ function KindBadge({ kind }: { kind: string }) {
 function EntryRow({
   entry,
   highlighted,
+  tampered,
 }: {
   entry: TraceEntry;
   highlighted: boolean;
+  tampered?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const ts = new Date(entry.ts).toISOString().replace("T", " ").slice(0, 23);
@@ -37,7 +41,11 @@ function EntryRow({
   return (
     <div
       className={`border-b border-white/[0.04] transition-colors duration-150 ${
-        highlighted ? "bg-white/[0.04]" : "hover:bg-white/[0.02]"
+        tampered
+          ? "bg-danger/[0.06] border-l-2 border-l-danger/60"
+          : highlighted
+          ? "bg-white/[0.04]"
+          : "hover:bg-white/[0.02]"
       }`}
     >
       <button
@@ -70,6 +78,16 @@ function EntryRow({
 
         {/* timestamp */}
         <span className="font-mono text-xs text-muted shrink-0">{ts}</span>
+
+        {/* tamper marker */}
+        {tampered && (
+          <span
+            className="shrink-0 text-danger text-xs font-mono font-bold"
+            title="Chain broken here during tamper test"
+          >
+            ✕ broken
+          </span>
+        )}
 
         {/* expand toggle */}
         <span className="text-muted text-xs shrink-0 font-mono">
@@ -123,6 +141,7 @@ export default function Timeline({
   loading,
   liveTailEnabled,
   onToggleLiveTail,
+  tamperedSeq,
 }: Props) {
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -136,6 +155,15 @@ export default function Timeline({
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
   }, [entries, liveTailEnabled]);
+
+  // When tamperSeq is set, move scrubber so the entry is visible
+  useEffect(() => {
+    if (tamperedSeq == null || entries.length === 0) return;
+    const idx = entries.findIndex((e) => e.seq === tamperedSeq);
+    if (idx === -1) return;
+    const pct = Math.round((idx / (entries.length - 1)) * 100);
+    setScrubIndex(pct === 100 ? 99 : pct);
+  }, [tamperedSeq, entries]);
 
   // Determine visible range based on scrubber position
   const visibleEntries = (() => {
@@ -295,6 +323,7 @@ export default function Timeline({
             key={entry.seq}
             entry={entry}
             highlighted={entry.seq === highlightSeq}
+            tampered={tamperedSeq != null && entry.seq === tamperedSeq}
           />
         ))}
       </div>

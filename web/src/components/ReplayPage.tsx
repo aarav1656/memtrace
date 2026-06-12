@@ -8,6 +8,7 @@ import type { AnchorState, CheckpointEvent } from "../lib/sui";
 import AnchorHeader from "./AnchorHeader";
 import Timeline from "./Timeline";
 import VerifyPanel from "./VerifyPanel";
+import TamperPanel from "./TamperPanel";
 import { ANCHOR_ID, suiscanObjectUrl } from "../lib/constants";
 
 /** How often to poll anchor for live tail updates (ms) */
@@ -22,6 +23,7 @@ export default function ReplayPage() {
   const [anchorError, setAnchorError] = useState<string | null>(null);
   const [entriesError, setEntriesError] = useState<string | null>(null);
   const [liveTailEnabled, setLiveTailEnabled] = useState(true);
+  const [tamperedSeq, setTamperedSeq] = useState<number | null>(null);
   const lastBlobIdRef = useRef<string>("");
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -160,9 +162,11 @@ export default function ReplayPage() {
             loading={entriesLoading}
             liveTailEnabled={liveTailEnabled}
             onToggleLiveTail={toggleLiveTail}
+            tamperedSeq={tamperedSeq}
           />
           <div className="flex flex-col gap-6">
             <VerifyPanel entries={entries} anchor={anchor} />
+            <TamperPanel entries={entries} onTamperedSeq={setTamperedSeq} />
             <InfoPanel anchor={anchor} checkpoints={checkpoints} />
           </div>
         </div>
