@@ -4,7 +4,7 @@
  */
 
 export const ANCHOR_ID =
-  "0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58";
+  "0x5bc237ff9094668f1a74d618e83d9deaeecf4c58cc13274af2f006a4d293da0f";
 
 export const PACKAGE_ID =
   "0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b";
