@@ -1,0 +1,23 @@
+{
+  "name": "create-memtrace-agent",
+  "version": "0.1.0",
+  "description": "Scaffold a MemTrace-instrumented agent with live Walrus trace in under 5 minutes. (@memtrace/core npm publish pending)",
+  "type": "module",
+  "bin": {
+    "create-memtrace-agent": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "node_modules/.bin/tsc",
+    "typecheck": "node_modules/.bin/tsc --noEmit",
+    "test": "echo \"no tests\" && exit 0"
+  },
+  "dependencies": {
+    "@memtrace/core": "workspace:*",
+    "@mysten/sui": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.42",
+    "typescript": "^5.3.0"
+  }
+}

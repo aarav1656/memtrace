@@ -6,3 +6,4 @@ packages:
   - 'adapters/leash'
   - 'web'
   - 'demo'
+  - 'create'

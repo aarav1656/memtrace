@@ -18,6 +18,7 @@
     "adapters/vercel-ai",
     "adapters/leash",
     "web",
-    "demo"
+    "demo",
+    "create"
   ]
 }
