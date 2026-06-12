@@ -185,7 +185,8 @@ function hasKeystore(): boolean {
     const raw = readFileSync(keystorePath, "utf-8");
     const keys: string[] = JSON.parse(raw);
     return keys.length > 0;
-  } catch {
+  } catch (err) {
+    console.error("[create] could not parse keystore at " + keystorePath + ":", err);
     return false;
   }
 }
@@ -699,6 +700,17 @@ async function scaffold(
   const coreDep = isInsideRepo
     ? `file:${CORE_SDK_PATH}`
     : "^0.1.0";
+  if (isInsideRepo) {
+    console.error(
+      `[create] note: @memtrace/core resolved as a local file dependency (${CORE_SDK_PATH}). ` +
+        `Scaffolds copied to another machine need the npm-published package instead.`
+    );
+  } else {
+    console.error(
+      "[create] note: @memtrace/core@^0.1.0 is not yet published to npm. " +
+        "Until it is, clone https://github.com/<repo>/memtrace and point package.json at file:<clone>/sdk."
+    );
+  }
 
   // Write files
   writeFileSync(join(abs, "package.json"), makePackageJson(dirName, coreDep), "utf-8");

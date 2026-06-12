@@ -219,6 +219,9 @@ export class LeashAdapter {
   }
 
   /** Run one poll cycle: fetch new events, append entries, save cursor. */
+  private lastHeartbeatMs = 0;
+  private static readonly HEARTBEAT_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+
   private async poll(): Promise<void> {
     if (!this.memtrace) return;
 
@@ -312,6 +315,27 @@ export class LeashAdapter {
       }
     } catch (err) {
       console.error("[leash-adapter] failed to read ActivityLog:", err);
+    }
+
+    // 2b. Hourly liveness heartbeat: when Leash testnet is quiet the trace
+    // would otherwise go silent for days (AUDIT-ROUND-2 F15). The heartbeat
+    // is real telemetry (we did poll, there were no events), not padding.
+    const now = Date.now();
+    if (now - this.lastHeartbeatMs >= LeashAdapter.HEARTBEAT_INTERVAL_MS) {
+      this.lastHeartbeatMs = now;
+      this.memtrace.append({
+        kind: "observation",
+        body: {
+          source: "leash",
+          event: "heartbeat",
+          note: "adapter alive, polled Leash events and ActivityLog",
+          new_events_this_cycle: newEvents,
+          activity_log_count: this.lastActivityCount,
+        },
+      });
+      await this.memtrace.checkpoint().catch((err: unknown) => {
+        console.error("[leash-adapter] heartbeat checkpoint failed:", err);
+      });
     }
 
     // 3. Save cursor state

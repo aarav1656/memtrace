@@ -49,5 +49,5 @@ New `artifact` entry kind + `memtrace lineage` CLI: blob in, blob out, verified 
 | Jun 20-21 | Final polish, submit |
 
 ## Standing asks (user)
-1. Mainnet SUI on 0x4dbd...2d15 (unlocks #3 + mainnet deploy + 100% upfront prize term)
+1. Mainnet SUI on 0x4dbd...2d15 (unlocks #3 and the mainnet deploy required for shortlisting strength)
 2. OPENROUTER_API_KEY in .env (demo research agent goes live)

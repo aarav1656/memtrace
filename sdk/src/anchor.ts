@@ -65,9 +65,20 @@ export async function readAnchor(
         options: { showContent: true },
       });
 
+      // Permanent errors (object never existed / deleted) must fail fast:
+      // retrying burns ~32s and overruns MCP client timeouts (AUDIT-ROUND-2 F10/F13).
+      const errCode = (obj as { error?: { code?: string } }).error?.code;
+      if (errCode === "notExists" || errCode === "deleted") {
+        const e = new Error(`[anchor] anchor ${anchorId} does not exist on this network (${errCode})`);
+        (e as Error & { permanent?: boolean }).permanent = true;
+        throw e;
+      }
+
       const content = obj.data?.content;
       if (!content || content.dataType !== "moveObject") {
-        throw new Error(`[anchor] anchor ${anchorId} has no move content`);
+        const e = new Error(`[anchor] object ${anchorId} is not a TraceAnchor (no move content)`);
+        (e as Error & { permanent?: boolean }).permanent = true;
+        throw e;
       }
 
       const f = content.fields as Record<string, unknown>;
@@ -89,6 +100,10 @@ export async function readAnchor(
         createdMs: Number(f["created_ms"]),
       };
     } catch (err) {
+      if ((err as Error & { permanent?: boolean }).permanent) {
+        console.error("[anchor] readAnchor permanent failure, not retrying:", err);
+        throw err;
+      }
       if (attempt === RETRY_ATTEMPTS) {
         console.error("[anchor] readAnchor failed after retries:", err);
         throw err;
