@@ -35,6 +35,17 @@ node cli/dist/index.js verify \
 
 This fetches the latest segment from Walrus, recomputes the blake2b-256 hash chain entry by entry, and compares the root against the on-chain anchor. Tamper with one byte anywhere in the history and it fails, naming the exact entry.
 
+## Give your coding agent verifiable memory (MCP, 2 minutes)
+
+MemTrace ships an MCP server. One config line and Claude Code, Claude Desktop, or Cursor can read, verify, and write Walrus-backed agent memory as native tools:
+
+```bash
+pnpm -r build
+claude mcp add memtrace -- node /path/to/memtrace/mcp/dist/index.js
+```
+
+Then ask your agent: "verify the trace at anchor 0x493f… and show me what the agent decided last session." Six tools: `memtrace_resume`, `memtrace_log`, `memtrace_show`, `memtrace_verify` (read-only, no keys needed), `memtrace_append`, `memtrace_checkpoint` (cap-gated). Full client config snippets in [mcp/](./mcp/).
+
 ## What is in the box
 
 | Piece | Path | What it does |
@@ -42,6 +53,7 @@ This fetches the latest segment from Walrus, recomputes the blake2b-256 hash cha
 | Move package | `move/` | `TraceAnchor` shared object + `TraceCap`; `checkpoint()` enforces monotonic progress, no admin override exists |
 | SDK | `sdk/` (`@memtrace/core`) | `append` (hash-chained, crash spill file), `checkpoint` (Walrus publish + anchor tx), `resume`, `verify` |
 | CLI | `cli/` | `init log show verify resume replay diff checkpoint`, `--json` everywhere |
+| MCP server | `mcp/` | verifiable memory tools for any MCP client (Claude Code, Cursor, Claude Desktop) |
 | Adapters | `adapters/` | `withMemTrace()` for OpenRouter/OpenAI-compatible models; Leash event poller |
 | Web replay | `web/` | read-only timeline with scrubber, live tail, in-browser chain verification |
 | Demos | `demo/` | `kill-resume.sh` (survive SIGKILL), `kill-resume.sh --mid-checkpoint` (crash during the Walrus upload, anchor stays intact) |
