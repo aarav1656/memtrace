@@ -3,11 +3,16 @@
  * Read-only: no wallet, no signing. All data from public Sui RPC + Walrus aggregator.
  */
 
+// New package (registry republish 2026-06-16)
 export const ANCHOR_ID =
-  "0x5bc237ff9094668f1a74d618e83d9deaeecf4c58cc13274af2f006a4d293da0f";
+  "0x92ceabd4c0cdcaf00ab5da3357e79ef61cee2dd2880ea806be073c87f80afa19";
 
 export const PACKAGE_ID =
-  "0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b";
+  "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647";
+
+// AgentRegistry shared object (new package)
+export const REGISTRY_ID =
+  "0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef";
 
 export const SUI_NETWORK = "testnet";
 

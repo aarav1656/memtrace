@@ -24,10 +24,13 @@ import {
   buildEntry,
   canonicalJson,
   queryCheckpointEvents,
+  queryAllCheckpointEvents,
   buildLineageGraph,
   renderLineageAscii,
   GENESIS_PREV,
   makeSuiClient,
+  registerAnchor,
+  queryRegisteredEvents,
 } from "@memtrace/core";
 import type { TraceEntry, EntryKind, WalrusConfig } from "@memtrace/core";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
@@ -1162,6 +1165,238 @@ program
       } else {
         console.error("[lineage] failed:", err);
       }
+      process.exit(1);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// register: opt-in register the caller's anchor in the AgentRegistry
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("register")
+  .description(
+    "Register this anchor in the on-chain AgentRegistry (opt-in identity, cap-gated)"
+  )
+  .option("--registry <id>", "AgentRegistry object ID (overrides REGISTRY_ID env)")
+  .action(async (opts) => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      const cfg = readConfig(globalOpts.config);
+      const anchorId = globalOpts.anchor ?? cfg.anchorId;
+      const capId = cfg.capId;
+      const signer = loadSigner();
+
+      // Registry ID resolution: --registry flag > REGISTRY_ID env > error
+      const registryId =
+        (opts.registry as string | undefined) ??
+        process.env["REGISTRY_ID"];
+      if (!registryId) {
+        throw new Error(
+          "[register] registry ID required: pass --registry <id> or set REGISTRY_ID in .env"
+        );
+      }
+
+      const suiClient = makeSuiClient(cfg.network);
+      const anchorCfg = {
+        network: cfg.network,
+        packageId: cfg.packageId,
+        anchorId,
+        capId,
+        signer,
+      };
+
+      if (!jsonMode) {
+        console.log(`[register] registering anchor ${anchorId} in registry ${registryId}...`);
+      }
+
+      const digest = await registerAnchor(anchorCfg, suiClient, registryId);
+
+      const out = {
+        ok: true,
+        anchorId,
+        registryId,
+        digest,
+      };
+
+      if (jsonMode) {
+        jsonOut(out);
+      } else {
+        console.log(`[register] done: tx digest=${digest}`);
+        console.log(`[register] anchor ${anchorId} is now registered in the AgentRegistry`);
+        console.log(`[register] tx: https://suiscan.xyz/testnet/tx/${digest}`);
+      }
+    } catch (err) {
+      console.error("[register] failed:", err instanceof Error ? err.message : err);
+      process.exit(1);
+    }
+  });
+
+// ──────────────────────────────────────────────────────────────────────────────
+// agents: list registry + Checkpoint-event-discovered agents (leaderboard)
+// ──────────────────────────────────────────────────────────────────────────────
+
+program
+  .command("agents")
+  .description(
+    "List agents from the AgentRegistry (registered) and Checkpoint event discovery (all). " +
+    "Track-record numbers are recomputed from chain, not self-reported."
+  )
+  .option("--registry <id>", "AgentRegistry object ID (overrides REGISTRY_ID env)")
+  .option("--top <n>", "Max agents to show", "20")
+  .action(async (opts) => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+
+      const registryId =
+        (opts.registry as string | undefined) ??
+        process.env["REGISTRY_ID"];
+
+      const suiClient = makeSuiClient(cfg.network);
+      const topN = Math.max(1, parseInt(String(opts.top), 10) || 20);
+
+      // 1. Get registered agents from AgentRegistry events
+      const registeredEntries = registryId
+        ? await queryRegisteredEvents(suiClient, cfg.packageId, 100).catch((err) => {
+            console.error("[agents] registry query failed (continuing with event discovery):", err);
+            return [];
+          })
+        : [];
+      const registeredIds = new Set(
+        registeredEntries.map((e) => e.anchorId.toLowerCase().replace(/^0x/, ""))
+      );
+
+      // 2. Discover all anchors from Checkpoint events (bounded at 500 events)
+      const checkpointEvents = await queryAllCheckpointEvents(
+        suiClient,
+        cfg.packageId,
+        500
+      ).catch((err) => {
+        console.error("[agents] checkpoint event discovery failed:", err);
+        return [];
+      });
+
+      // Group by anchor
+      const byAnchor = new Map<string, {
+        checkpointCount: number;
+        latestTs: number;
+        firstTs: number;
+        latestToSeq: number;
+      }>();
+      for (const ev of checkpointEvents) {
+        const aid = ev.anchorId.toLowerCase().replace(/^0x/, "");
+        const existing = byAnchor.get(aid);
+        if (existing) {
+          existing.checkpointCount++;
+          if (ev.ts > existing.latestTs) {
+            existing.latestTs = ev.ts;
+            existing.latestToSeq = ev.toSeq;
+          }
+          if (ev.ts < existing.firstTs) existing.firstTs = ev.ts;
+        } else {
+          byAnchor.set(aid, {
+            checkpointCount: 1,
+            latestTs: ev.ts,
+            firstTs: ev.ts,
+            latestToSeq: ev.toSeq,
+          });
+        }
+      }
+
+      // Also include registered anchors that may not have Checkpoint events on this package yet
+      for (const entry of registeredEntries) {
+        const aid = entry.anchorId.toLowerCase().replace(/^0x/, "");
+        if (!byAnchor.has(aid)) {
+          byAnchor.set(aid, { checkpointCount: 0, latestTs: entry.registeredMs, firstTs: entry.registeredMs, latestToSeq: 0 });
+        }
+      }
+
+      // Sort by latestToSeq descending (most active first)
+      const sorted = Array.from(byAnchor.entries())
+        .sort((a, b) => b[1].latestToSeq - a[1].latestToSeq)
+        .slice(0, topN);
+
+      // Build result rows
+      const rows = await Promise.all(
+        sorted.map(async ([aidNorm, stats]) => {
+          const anchorId = `0x${aidNorm}`;
+          const regEntry = registeredEntries.find(
+            (e) => e.anchorId.toLowerCase().replace(/^0x/, "") === aidNorm
+          );
+          const registered = registeredIds.has(aidNorm);
+
+          // Read live anchor state (best effort)
+          let agentId = regEntry?.agentId ?? "";
+          let entryCount = stats.latestToSeq;
+          let sessionCount = 0;
+          try {
+            const anchorState = await readAnchor(suiClient, anchorId);
+            agentId = agentId || anchorState.agentId;
+            entryCount = anchorState.entryCount;
+            sessionCount = anchorState.sessionCount;
+          } catch {
+            // Anchor may not exist on this package; use event data
+          }
+
+          return {
+            anchorId,
+            agentId,
+            entryCount,
+            sessionCount,
+            checkpointCount: stats.checkpointCount,
+            latestActivityMs: stats.latestTs,
+            registered,
+            registeredMs: regEntry?.registeredMs ?? null,
+            owner: regEntry?.owner ?? null,
+          };
+        })
+      );
+
+      if (jsonMode) {
+        jsonOut({
+          packageId: cfg.packageId,
+          registryId: registryId ?? null,
+          totalDiscovered: byAnchor.size,
+          registeredCount: registeredEntries.length,
+          agents: rows,
+        });
+        return;
+      }
+
+      // Human-readable table
+      console.log(`\nAgents on ${cfg.packageId.slice(0, 20)}...`);
+      if (registryId) {
+        console.log(`Registry: ${registryId.slice(0, 20)}... (${registeredEntries.length} registered)`);
+      }
+      console.log(
+        `Discovered: ${byAnchor.size} anchors via Checkpoint events (showing top ${rows.length})\n`
+      );
+      console.log(
+        `${"Anchor".padEnd(20)}  ${"AgentId".padEnd(28)}  ${"Entries".padStart(7)}  ${"CPs".padStart(4)}  ${"Registered".padEnd(10)}`
+      );
+      console.log("─".repeat(90));
+      for (const row of rows) {
+        const addr = row.anchorId.slice(0, 18) + "...";
+        const aid = (row.agentId || "(unknown)").slice(0, 26).padEnd(28);
+        const badge = row.registered ? "[reg]" : "     ";
+        const lastSeen = new Date(row.latestActivityMs).toISOString().slice(0, 10);
+        console.log(
+          `${addr.padEnd(20)}  ${aid}  ${String(row.entryCount).padStart(7)}  ${String(row.checkpointCount).padStart(4)}  ${badge} ${lastSeen}`
+        );
+      }
+      console.log("");
+      if (!registryId) {
+        console.log("(pass --registry <id> or set REGISTRY_ID to see registered badges)");
+      }
+    } catch (err) {
+      console.error("[agents] failed:", err instanceof Error ? err.message : err);
       process.exit(1);
     }
   });

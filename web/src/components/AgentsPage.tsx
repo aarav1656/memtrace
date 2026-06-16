@@ -309,12 +309,19 @@ export default function AgentsPage() {
         )}
 
         {/* Legend */}
-        <p className="mt-6 text-xs text-muted/50 max-w-lg leading-relaxed">
-          Data sources: Checkpoint events from the MemTrace Move package on Sui testnet;
-          anchor objects read via <span className="font-mono">sui_getObject</span>;
-          blob integrity recomputed from the Walrus aggregator.
-          No server involved.
-        </p>
+        <div className="mt-6 space-y-2">
+          <p className="text-xs text-muted/50 max-w-lg leading-relaxed">
+            Data sources: Checkpoint events from the MemTrace Move package on Sui testnet;
+            anchor objects read via <span className="font-mono">sui_getObject</span>;
+            blob integrity recomputed from the Walrus aggregator.
+            No server involved.
+          </p>
+          <p className="text-xs text-muted/40 max-w-lg leading-relaxed">
+            <span className="inline-block px-1.5 py-0.5 rounded text-xs font-medium bg-accent/10 text-accent border border-accent/20 mr-1.5">reg</span>
+            means the agent opted in to the on-chain AgentRegistry. Track-record numbers
+            are always recomputed from chain, never self-reported.
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -323,7 +330,7 @@ export default function AgentsPage() {
 // ─── Individual row ────────────────────────────────────────────────────────────
 
 function AgentTableRow({ row }: { row: AgentRow }) {
-  const agentId = row.state?.agentId ?? "loading…";
+  const agentId = row.state?.agentId ?? (row.registryAgentId || "loading…");
   const entries = row.state?.entryCount ?? null;
   const sessions = row.state?.sessionCount ?? null;
   const lastSeen = row.latestCheckpointTs
@@ -346,6 +353,14 @@ function AgentTableRow({ row }: { row: AgentRow }) {
               agentId
             )}
           </a>
+          {row.registered && (
+            <span
+              className="shrink-0 px-1.5 py-0.5 rounded text-xs font-medium bg-accent/10 text-accent border border-accent/20"
+              title="Agent opted in to the on-chain AgentRegistry"
+            >
+              reg
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2 mt-0.5 pl-3.5">
           <a

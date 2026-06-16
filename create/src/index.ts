@@ -29,7 +29,7 @@ import { pathToFileURL } from "url";
 
 // ─── constants ──────────────────────────────────────────────────────────────
 
-const PACKAGE_ID = "0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b";
+const PACKAGE_ID = "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647";
 const WALRUS_PUBLISHER = "https://publisher.walrus-testnet.walrus.space";
 const WALRUS_AGGREGATOR = "https://aggregator.walrus-testnet.walrus.space";
 const DEFAULT_NETWORK = "testnet";

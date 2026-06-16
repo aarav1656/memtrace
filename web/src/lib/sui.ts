@@ -4,7 +4,7 @@
  * Retries to handle testnet indexer lag (KNOWN-RPC-ISSUES.md #1).
  */
 
-import { ANCHOR_ID, PACKAGE_ID, SUI_RPC, MAX_EVENTS_PAGE } from "./constants";
+import { ANCHOR_ID, PACKAGE_ID, REGISTRY_ID, SUI_RPC, MAX_EVENTS_PAGE } from "./constants";
 
 export interface AnchorState {
   anchorId: string;
@@ -155,16 +155,74 @@ export async function queryCheckpointEvents(
   return events;
 }
 
+// ─── Registry ─────────────────────────────────────────────────────────────────
+
+export interface RegistryEntry {
+  anchorId: string;
+  agentId: string;
+  owner: string;
+  registeredMs: number;
+}
+
+/**
+ * Query AgentRegistered events on the registry package to find registered anchors.
+ * This is the primary discovery source for the /agents leaderboard: registry-first,
+ * Checkpoint-event-discovery as fallback.
+ *
+ * The registry is opt-in: only anchors whose owners called register() appear here.
+ * Track-record numbers (entryCount, sessionCount) are NOT here; they come from the
+ * live anchor object.
+ */
+export async function queryRegisteredAnchors(limit = 100): Promise<RegistryEntry[]> {
+  try {
+    const result = (await rpc("suix_queryEvents", [
+      { MoveEventType: `${PACKAGE_ID}::registry::AgentRegistered` },
+      null,
+      limit,
+      false, // ascending: oldest first
+    ])) as { data?: Array<{ parsedJson?: Record<string, unknown>; timestampMs?: string }> };
+
+    if (!result?.data) return [];
+
+    // Deduplicate by anchorId: keep most recent registration per anchor
+    const byAnchor = new Map<string, RegistryEntry>();
+    for (const ev of result.data) {
+      const fields = ev.parsedJson;
+      if (!fields) continue;
+      let anchorId = String(fields["anchor_id"] ?? "");
+      if (!anchorId.startsWith("0x")) anchorId = `0x${anchorId}`;
+      // Later events override earlier (map last-write wins on ascending scan)
+      byAnchor.set(anchorId.toLowerCase(), {
+        anchorId,
+        agentId: String(fields["agent_id"] ?? ""),
+        owner: String(fields["owner"] ?? ""),
+        registeredMs: Number(ev.timestampMs ?? 0),
+      });
+    }
+    return Array.from(byAnchor.values());
+  } catch (err) {
+    console.error("[sui] queryRegisteredAnchors failed:", err);
+    return [];
+  }
+}
+
 /**
  * Discover all anchors by querying Checkpoint events (all of them),
  * then grouping by anchor_id.
  * Bounded to maxPages * MAX_EVENTS_PAGE entries.
+ *
+ * Also merges registry entries so anchors without Checkpoint events on this
+ * package but registered in the AgentRegistry still appear (registered badge).
  */
 export interface AnchorSummary {
   anchorId: string;
   checkpointCount: number;
   latestCheckpointTs: number;
   firstCheckpointTs: number;
+  /** True if the anchor owner opted in to the AgentRegistry. */
+  registered: boolean;
+  /** agentId from the registry (if registered), otherwise empty. */
+  registryAgentId: string;
 }
 
 export async function discoverAnchors(maxPages = 10): Promise<AnchorSummary[]> {
@@ -209,12 +267,33 @@ export async function discoverAnchors(maxPages = 10): Promise<AnchorSummary[]> {
     page++;
   }
 
-  return Array.from(byAnchor.entries()).map(([anchorId, v]) => ({
-    anchorId,
-    checkpointCount: v.count,
-    latestCheckpointTs: v.latest,
-    firstCheckpointTs: v.first,
-  }));
+  // Also query registry and merge: registered anchors may not have Checkpoint events yet
+  const registeredEntries = await queryRegisteredAnchors(100);
+  const registeredMap = new Map<string, RegistryEntry>(
+    registeredEntries.map((e) => [e.anchorId.toLowerCase().replace(/^0x/, ""), e])
+  );
+
+  // Merge registry anchors that have no Checkpoint events
+  for (const entry of registeredEntries) {
+    const norm = entry.anchorId.toLowerCase().replace(/^0x/, "");
+    const key = entry.anchorId.startsWith("0x") ? entry.anchorId : `0x${entry.anchorId}`;
+    if (!byAnchor.has(key) && !byAnchor.has(norm)) {
+      byAnchor.set(key, { count: 0, latest: entry.registeredMs, first: entry.registeredMs });
+    }
+  }
+
+  return Array.from(byAnchor.entries()).map(([anchorId, v]) => {
+    const norm = anchorId.toLowerCase().replace(/^0x/, "");
+    const regEntry = registeredMap.get(norm);
+    return {
+      anchorId,
+      checkpointCount: v.count,
+      latestCheckpointTs: v.latest,
+      firstCheckpointTs: v.first,
+      registered: registeredMap.has(norm),
+      registryAgentId: regEntry?.agentId ?? "",
+    };
+  });
 }
 
 /**

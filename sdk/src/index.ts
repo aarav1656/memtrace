@@ -32,7 +32,7 @@ export { verifyChain, verifyChainWithRoot, computeEntryHash, canonicalJson, buil
 export type { TraceEntry, EntryKind, VerifyResult } from "./chain.js";
 export { walrusPublish, walrusFetch, walrusFetchText } from "./walrus.js";
 export type { WalrusConfig } from "./walrus.js";
-export { readAnchor, submitCheckpoint, submitStartSession, queryCheckpointEvents, makeSuiClient } from "./anchor.js";
+export { readAnchor, submitCheckpoint, submitStartSession, queryCheckpointEvents, queryAllCheckpointEvents, makeSuiClient } from "./anchor.js";
 export type { AnchorConfig, AnchorState, CheckpointEvent } from "./anchor.js";
 export { resumeTrace } from "./resume.js";
 export type { ResumeResult } from "./resume.js";
@@ -44,6 +44,8 @@ export { buildLineageGraph, renderLineageAscii } from "./lineage.js";
 export type { LineageNode, LineageEdge, LineageGraph } from "./lineage.js";
 export { loadSignerFromKeystore, loadMemTraceEnv } from "./load-env.js";
 export type { MemTraceEnv } from "./load-env.js";
+export { readRegistryEntries, queryRegisteredEvents, registerAnchor, isRegistered } from "./registry.js";
+export type { AgentRegistryEntry, AgentRegistrySummary } from "./registry.js";
 
 export interface MemTraceOpenOptions {
   suiNetwork: "testnet" | "mainnet";

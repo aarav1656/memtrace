@@ -280,6 +280,48 @@ export async function queryCheckpointEvents(
 }
 
 /**
+ * Query ALL Checkpoint events for a given package (no anchor filter).
+ * Used by the agents/leaderboard command to discover all active anchors.
+ * Bounded by limit (max events returned).
+ */
+export async function queryAllCheckpointEvents(
+  client: SuiClient,
+  packageId: string,
+  limit = 500
+): Promise<CheckpointEvent[]> {
+  const events = await client.queryEvents({
+    query: {
+      MoveEventType: `${packageId}::trace::Checkpoint`,
+    },
+    limit,
+    order: "descending",
+  });
+
+  const result: CheckpointEvent[] = [];
+  for (const ev of events.data) {
+    const fields = ev.parsedJson as Record<string, unknown>;
+    const evAnchorId = String(fields["anchor_id"]);
+
+    const rootHashBytes = fields["root_hash"];
+    let rootHashHex = "";
+    if (Array.isArray(rootHashBytes)) {
+      rootHashHex = Buffer.from(rootHashBytes as number[]).toString("hex");
+    }
+
+    result.push({
+      anchorId: evAnchorId,
+      blobId: String(fields["blob_id"]),
+      fromSeq: Number(fields["from_seq"]),
+      toSeq: Number(fields["to_seq"]),
+      rootHash: rootHashHex,
+      session: Number(fields["session"]),
+      ts: Number(fields["ts"]),
+    });
+  }
+  return result;
+}
+
+/**
  * Create a SuiClient for the given network.
  */
 export function makeSuiClient(network: "testnet" | "mainnet"): SuiClient {

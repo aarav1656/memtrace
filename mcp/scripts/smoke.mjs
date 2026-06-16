@@ -50,7 +50,7 @@ const ANCHOR_ID =
 
 const PACKAGE_ID =
   process.env["MEMTRACE_PACKAGE_ID"] ??
-  "0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b";
+  "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647";
 
 const AGGREGATOR =
   process.env["WALRUS_AGGREGATOR"] ??
