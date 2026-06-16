@@ -1,6 +1,18 @@
 {
   "network": "testnet",
   "packageId": "0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b",
+  "registryPackageId": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647",
+  "registry": {
+    "registryId": "0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef",
+    "deployDigest": "E57Kvc8vH6aag1t7BJo7cEV61Pqdg1tks8QLVUiCEwkz",
+    "deployedAt": "2026-06-16",
+    "leashAdapterAnchor": "0x3a097e70573acef8dc4ca34446b96b347a4f0632a131f55ab3d1006551216b0c",
+    "leashAdapterCap": "0xd4d7fbe13e65ffe54118903473319a31c54adf9df7e20fa961183ff56a5ba8a1",
+    "leashAdapterRegisterDigest": "6EPiD68YWMS126PFJMZAX2oNJyyvk9RsmdytPb2gbLD4",
+    "showcaseAnchor": "0x92ceabd4c0cdcaf00ab5da3357e79ef61cee2dd2880ea806be073c87f80afa19",
+    "showcaseCap": "0xb4200586319eb392f4ba56408533502860ddf497db65ab85d6d230f50a0a7182",
+    "showcaseRegisterDigest": "72eNwQAM2r5iL6mM74Ep2nZ6xjqtmsbtfZZ258WBvv1h"
+  },
   "deployDigest": "Cax73vveLB91pkyb5vs3kiNRUQtWyPgB7VXoZqwpwXZh",
   "anchorId": "0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58",
   "capId": "0x917712e8c03a0fac37ed78a980506529024c2d39efc0b30359a84400d5603af4",
