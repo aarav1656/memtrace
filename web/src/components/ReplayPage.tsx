@@ -9,6 +9,8 @@ import AnchorHeader from "./AnchorHeader";
 import Timeline from "./Timeline";
 import VerifyPanel from "./VerifyPanel";
 import TamperPanel from "./TamperPanel";
+import ConfidenceDriftPanel from "./ConfidenceDriftPanel";
+import DualProofPanel from "./DualProofPanel";
 import { ANCHOR_ID, suiscanObjectUrl } from "../lib/constants";
 
 /** How often to poll anchor for live tail updates (ms) */
@@ -199,6 +201,8 @@ export default function ReplayPage() {
           />
           <div className="flex flex-col gap-6">
             <VerifyPanel entries={entries} anchor={anchor} />
+            <ConfidenceDriftPanel entries={entries} loading={entriesLoading} />
+            <DualProofPanel anchor={anchor} anchorId={anchorId} />
             <TamperPanel entries={entries} onTamperedSeq={setTamperedSeq} />
             <InfoPanel anchor={anchor} checkpoints={checkpoints} />
           </div>
