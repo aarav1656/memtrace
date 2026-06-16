@@ -4,6 +4,12 @@
 
 > Your agent remembers every decision it ever made, proves its history was never rewritten, and survives death.
 
+## What's new (V2)
+
+- **AgentRegistry on-chain shared object** (Sui ERC-8004 analog): Move package now exports an `AgentRegistry` that lets agents opt-in to on-chain discovery. SDK, CLI, and web UI all integrated. Registry object `0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef` deployed (commit 4c28119); registryPackageId `0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647` in deployment.json.
+- **Dual-proof agreement display** (F5): Web dashboard now renders both observation (agent reads state) and decision (agent acts) proofs from leash-adapter anchor entries. Live at https://memtrace-neon.vercel.app (commit 3c88750).
+- **Confidence-drift heat-map panel** (F6): Real-time decision confidence tracking with sparkline trend + per-session heat strip showing confidence decay over time. Deployed to prod (commit caf0e06).
+
 Every decision an agent makes is appended to a tamper-evident, hash-chained JSONL log, published to Walrus, and anchored on Sui through a cap-gated checkpoint object. A crashed or migrated agent resumes from its last checkpoint with full context. Anyone with the anchor ID can verify the entire history without the operator's cooperation.
 
 Think `git log` + `git fsck` + crash recovery, for agent memory.
