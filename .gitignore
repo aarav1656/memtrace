@@ -24,3 +24,5 @@ scripts/.e2e-*.jsonl
 scripts/.demo-*
 .vercel
 .env*.local
+.memtrace.json
+web/vercel.json

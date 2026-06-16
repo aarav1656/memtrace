@@ -68,6 +68,22 @@ importers:
         specifier: ^1.0.0
         version: 1.6.1(@types/node@20.19.42)
 
+  create:
+    dependencies:
+      '@memtrace/core':
+        specifier: workspace:*
+        version: link:../sdk
+      '@mysten/sui':
+        specifier: ^1.0.0
+        version: 1.45.2(typescript@5.9.3)
+    devDependencies:
+      '@types/node':
+        specifier: ^20.19.42
+        version: 20.19.42
+      typescript:
+        specifier: ^5.3.0
+        version: 5.9.3
+
   demo:
     dependencies:
       '@memtrace/core':
