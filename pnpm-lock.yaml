@@ -92,9 +92,15 @@ importers:
       '@memtrace/vercel-ai':
         specifier: workspace:*
         version: link:../adapters/vercel-ai
+      '@mysten/seal':
+        specifier: 0.9.6
+        version: 0.9.6(typescript@5.9.3)
       '@mysten/sui':
         specifier: ^1.0.0
         version: 1.45.2(typescript@5.9.3)
+      '@noble/hashes':
+        specifier: ^1.3.0
+        version: 1.8.0
     devDependencies:
       '@types/node':
         specifier: ^25.9.2
@@ -135,7 +141,10 @@ importers:
     dependencies:
       '@mysten-incubation/memwal':
         specifier: 0.0.7
-        version: 0.0.7(@mysten/seal@1.1.3(@mysten/sui@1.45.2(typescript@5.9.3)))(@mysten/sui@1.45.2(typescript@5.9.3))
+        version: 0.0.7(@mysten/seal@0.9.6(typescript@5.9.3))(@mysten/sui@1.45.2(typescript@5.9.3))
+      '@mysten/seal':
+        specifier: 0.9.6
+        version: 0.9.6(typescript@5.9.3)
       '@mysten/sui':
         specifier: ^1.0.0
         version: 1.45.2(typescript@5.9.3)
@@ -583,13 +592,8 @@ packages:
   '@mysten/bcs@1.9.2':
     resolution: {integrity: sha512-kBk5xrxV9OWR7i+JhL/plQrgQ2/KJhB2pB5gj+w6GXhbMQwS3DPpOvi/zN0Tj84jwPvHMllpEl0QHj6ywN7/eQ==}
 
-  '@mysten/bcs@2.0.5':
-    resolution: {integrity: sha512-Dop9Xq36DPLlsmIDQZvUg4uJeBBxIGirgp2OXGaEff+mtLKFBoW2HnE3aSTSSpiMQH9XRhjwtiM16zFJhFqz0Q==}
-
-  '@mysten/seal@1.1.3':
-    resolution: {integrity: sha512-HS54mkWEkd6ENl4U94jorwYzahTSSxWiFiDKbYFw+SFEIc4HoqSg2dULKI1WUi6nw8eWYcw/XobeNOlm3Ss5CQ==}
-    peerDependencies:
-      '@mysten/sui': ^2.16.2
+  '@mysten/seal@0.9.6':
+    resolution: {integrity: sha512-qw4JiEL8NibuAASWTbYC9xbtMMIAgbfNNopZomiCZqIgJFA/q6lWCzBqVhzU5POB7UCwLZjskwZJ+kME80wsCg==}
 
   '@mysten/sui@1.45.2':
     resolution: {integrity: sha512-gftf7fNpFSiXyfXpbtP2afVEnhc7p2m/MEYc/SO5pov92dacGKOpQIF7etZsGDI1Wvhv+dpph+ulRNpnYSs7Bg==}
@@ -597,9 +601,6 @@ packages:
 
   '@mysten/utils@0.2.0':
     resolution: {integrity: sha512-CM6kJcJHX365cK6aXfFRLBiuyXc5WSBHQ43t94jqlCAIRw8umgNcTb5EnEA9n31wPAQgLDGgbG/rCUISCTJ66w==}
-
-  '@mysten/utils@0.3.3':
-    resolution: {integrity: sha512-gVHn5toh24eXXLEyBknwwM2F/tbDgqPX0yj77KtHjuoYUallcQ9vSwGfGsAy39IcTB259Yprt/ZOEwdup+zrpA==}
 
   '@next/env@15.5.19':
     resolution: {integrity: sha512-sWWluFvcv5v3Fxznmf2ZfjyoVQt/64oCnYqS90inQWGzMPK1VjvekPiz3OPHKmFT30EnHrjlbyaHLt3M0vWabw==}
@@ -655,10 +656,6 @@ packages:
   '@noble/curves@1.9.4':
     resolution: {integrity: sha512-2bKONnuM53lINoDrSmK8qP8W271ms7pygDhZt4SiLOoLwBtoHqeCFi6RG42V8zd3mLHuJFhU/Bmaqo4nX0/kBw==}
     engines: {node: ^14.21.3 || >=16}
-
-  '@noble/curves@2.2.0':
-    resolution: {integrity: sha512-T/BoHgFXirb0ENSPBquzX0rcjXeM6Lo892a2jlYJkqk83LqZx0l1Of7DzlKJ6jkpvMrkHSnAcgb5JegL8SeIkQ==}
-    engines: {node: '>= 20.19.0'}
 
   '@noble/ed25519@2.3.0':
     resolution: {integrity: sha512-M7dvXL2B92/M7dw9+gzuydL8qn/jiqNHaoR3Q+cb1q1GHV7uwE17WCyFMG+Y+TZb5izcaXk5TdJRrDUxHXL78A==}
@@ -819,9 +816,6 @@ packages:
 
   '@scure/base@1.2.6':
     resolution: {integrity: sha512-g/nm5FgUa//MCj1gV09zTJTaM6KBAHqLN907YVQqf7zC49+DcO4B1so4ZX07Ef10Twr6nuqYEH9GEggFXA4Fmg==}
-
-  '@scure/base@2.2.0':
-    resolution: {integrity: sha512-b8XEupJibegiXV+tDUseI8oLQc8ei3d/4Jkb2RpbHh3MfE054ov3uIz2dhFkB3FI8iwYkEh0gGCApkrYggkPNg==}
 
   '@scure/bip32@1.7.0':
     resolution: {integrity: sha512-E4FFX/N3f4B80AKWp5dP6ow+flD1LQZo/w8UnLGYZO674jS6YnYeepycOOksv+vLPSpgN35wgKgy+ybfTb2SMw==}
@@ -2281,9 +2275,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mysten-incubation/memwal@0.0.7(@mysten/seal@1.1.3(@mysten/sui@1.45.2(typescript@5.9.3)))(@mysten/sui@1.45.2(typescript@5.9.3))':
+  '@mysten-incubation/memwal@0.0.7(@mysten/seal@0.9.6(typescript@5.9.3))(@mysten/sui@1.45.2(typescript@5.9.3))':
     dependencies:
-      '@mysten/seal': 1.1.3(@mysten/sui@1.45.2(typescript@5.9.3))
+      '@mysten/seal': 0.9.6(typescript@5.9.3)
       '@mysten/sui': 1.45.2(typescript@5.9.3)
       '@noble/ed25519': 2.3.0
       '@noble/hashes': 2.2.0
@@ -2293,17 +2287,16 @@ snapshots:
       '@mysten/utils': 0.2.0
       '@scure/base': 1.2.6
 
-  '@mysten/bcs@2.0.5':
+  '@mysten/seal@0.9.6(typescript@5.9.3)':
     dependencies:
-      '@mysten/utils': 0.3.3
-      '@scure/base': 2.2.0
-
-  '@mysten/seal@1.1.3(@mysten/sui@1.45.2(typescript@5.9.3))':
-    dependencies:
-      '@mysten/bcs': 2.0.5
+      '@mysten/bcs': 1.9.2
       '@mysten/sui': 1.45.2(typescript@5.9.3)
-      '@noble/curves': 2.2.0
-      '@noble/hashes': 2.2.0
+      '@noble/curves': 1.9.4
+      '@noble/hashes': 1.8.0
+    transitivePeerDependencies:
+      - '@gql.tada/svelte-support'
+      - '@gql.tada/vue-support'
+      - typescript
 
   '@mysten/sui@1.45.2(typescript@5.9.3)':
     dependencies:
@@ -2330,10 +2323,6 @@ snapshots:
   '@mysten/utils@0.2.0':
     dependencies:
       '@scure/base': 1.2.6
-
-  '@mysten/utils@0.3.3':
-    dependencies:
-      '@scure/base': 2.2.0
 
   '@next/env@15.5.19': {}
 
@@ -2364,10 +2353,6 @@ snapshots:
   '@noble/curves@1.9.4':
     dependencies:
       '@noble/hashes': 1.8.0
-
-  '@noble/curves@2.2.0':
-    dependencies:
-      '@noble/hashes': 2.2.0
 
   '@noble/ed25519@2.3.0': {}
 
@@ -2474,8 +2459,6 @@ snapshots:
     optional: true
 
   '@scure/base@1.2.6': {}
-
-  '@scure/base@2.2.0': {}
 
   '@scure/bip32@1.7.0':
     dependencies:

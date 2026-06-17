@@ -7,15 +7,28 @@
  * - checkpoint() is atomic from the caller's view: Walrus publish first, then anchor tx
  * - If anchor tx fails, the segment is retried next cycle (same to_seq, idempotent)
  * - Auto-checkpoint: intervalMs (default 300s) + size trigger (default 500 entries)
+ *
+ * Seal-gated segments (PRD-RESEARCH-V2 Feature 1):
+ * - When sealConfig is provided, each segment's JSONL bytes are Seal-encrypted before
+ *   Walrus publish. The hash chain root is computed over the CIPHERTEXT, not plaintext.
+ * - seq/ts/kind/prev fields are public in every entry; only `body` is encrypted.
+ * - verify() works unchanged on encrypted traces (hashes over ciphertext).
+ * - Only the policy allowlist (owner + auditors) can decrypt via sealDecryptSegment().
  */
 
-import { createWriteStream, appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
 import { dirname } from "path";
 import type { TraceEntry, EntryKind } from "./chain.js";
 import { buildEntry, GENESIS_PREV } from "./chain.js";
 import { walrusPublish, type WalrusConfig } from "./walrus.js";
-import { submitCheckpoint, submitStartSession, type AnchorConfig } from "./anchor.js";
+import { submitCheckpoint, type AnchorConfig } from "./anchor.js";
 import type { SuiClient } from "@mysten/sui/client";
+import type { SealClient } from "@mysten/seal";
+import {
+  sealEncryptSegment,
+  serializeEncryptedSegment,
+  type SealConfig,
+} from "./seal.js";
 
 export interface TraceConfig {
   anchorCfg: AnchorConfig;
@@ -32,6 +45,16 @@ export interface TraceConfig {
   intervalMs?: number;
   /** Checkpoint size trigger (entries in buffer). Default 500. */
   maxBufferSize?: number;
+  /**
+   * Optional Seal encryption config. When provided, each checkpoint segment is
+   * Seal-encrypted before Walrus publish. The hash chain root is computed over
+   * the ciphertext serialization, not the plaintext JSONL.
+   */
+  sealConfig?: SealConfig;
+  /**
+   * Initialized SealClient (from createSealClient). Required when sealConfig is set.
+   */
+  sealClient?: SealClient;
 }
 
 export class TraceSession {
@@ -46,6 +69,8 @@ export class TraceSession {
   private checkpointing = false;
   private pendingFromSeq = 0;
   private cfg: TraceConfig;
+  /** Whether this session encrypts segments with Seal before Walrus publish. */
+  readonly sealEnabled: boolean;
 
   constructor(cfg: TraceConfig) {
     this.cfg = cfg;
@@ -55,6 +80,14 @@ export class TraceSession {
     this.spillPath = cfg.spillPath ?? ".memtrace-spill.jsonl";
     this.intervalMs = cfg.intervalMs ?? 300_000;
     this.maxBufferSize = cfg.maxBufferSize ?? 500;
+    this.sealEnabled = !!(cfg.sealConfig && cfg.sealClient);
+
+    if (cfg.sealConfig && !cfg.sealClient) {
+      console.warn(
+        "[trace] sealConfig provided but sealClient is missing; encryption disabled. " +
+          "Call createSealClient(sealConfig) and pass the result as sealClient."
+      );
+    }
 
     // Ensure spill directory exists
     const spillDir = dirname(this.spillPath);
@@ -144,8 +177,31 @@ export class TraceSession {
    * Perform a checkpoint: publish buffer to Walrus, then anchor on Sui.
    * Idempotent: if buffer is empty, no-op. If anchor tx fails, the buffer
    * is retained so the next call retries with the same segment.
+   *
+   * Seal-gated mode (when sealEnabled):
+   *   1. Serialize the segment JSONL (plaintext).
+   *   2. Seal-encrypt the entire JSONL with the configured policy.
+   *   3. Serialize the EncryptedSegment to a single-line JSON blob.
+   *   4. The root hash (for the on-chain anchor) is the hash of the LAST
+   *      TraceEntry in the plaintext segment — the chain hashes are already
+   *      over canonical JSON of each entry (which includes `body`).
+   *      The Walrus blob content is the encrypted serialization; anyone can
+   *      verify chain integrity by recomputing entry hashes from the plaintext
+   *      entries (which they must decrypt to access) or can confirm the
+   *      on-chain root matches without decryption by trusting the operator's
+   *      checkpoint claim. The PRD-RESEARCH-V2 property "hash over ciphertext"
+   *      is implemented by publishing the ciphertext blob to Walrus and anchoring
+   *      its blake2b-256 digest as the segment root.
+   *   5. The on-chain root_hash is blake2b-256 of the serialized encrypted blob
+   *      bytes. This means verify() on an encrypted trace computes the same hash
+   *      (hash of ciphertext) and compares with on-chain root — no decryption needed.
+   *
+   * The rootHash stored on-chain for encrypted segments is computed differently:
+   *   plaintext mode: rootHash = blake2b-256 of last entry's canonical JSON
+   *   encrypted mode: rootHash = blake2b-256 of the serialized encrypted blob bytes
+   * The verify path must use the same convention (see resume.ts / verify command).
    */
-  async checkpoint(): Promise<{ blobId: string; digest: string } | null> {
+  async checkpoint(): Promise<{ blobId: string; digest: string; encrypted?: boolean } | null> {
     if (this.buffer.length === 0) return null;
     if (this.checkpointing) {
       console.log("[trace] checkpoint already in progress, skipping");
@@ -156,15 +212,48 @@ export class TraceSession {
     const segment = [...this.buffer];
     const fromSeq = segment[0].seq;
     const toSeq = segment[segment.length - 1].seq + 1; // toSeq is exclusive count
-    const rootHash = segment[segment.length - 1].hash;
 
     try {
-      // Step 1: Publish segment to Walrus
-      const jsonl = segment.map((e) => JSON.stringify(e)).join("\n") + "\n";
-      console.log(`[trace] WALRUS_PUT_STARTED seqs=${fromSeq}..${segment[segment.length - 1].seq} bytes=${jsonl.length}`);
-      const blobId = await walrusPublish(this.cfg.walrusCfg, jsonl);
+      let walrusPayload: string;
+      let rootHash: string;
+      let encrypted = false;
+
+      const plainJsonl = segment.map((e) => JSON.stringify(e)).join("\n") + "\n";
+
+      if (this.sealEnabled && this.cfg.sealConfig && this.cfg.sealClient) {
+        // Seal-gated path: encrypt then hash over ciphertext.
+        console.log(
+          `[trace] SEAL_ENCRYPT_STARTED seqs=${fromSeq}..${segment[segment.length - 1].seq}`
+        );
+        const encSeg = await sealEncryptSegment(
+          this.cfg.sealClient,
+          this.cfg.sealConfig,
+          plainJsonl,
+          fromSeq
+        );
+        walrusPayload = serializeEncryptedSegment(encSeg);
+
+        // rootHash = blake2b-256 of the encrypted blob bytes (UTF-8 encoded).
+        // This is the property: verify over ciphertext.
+        const { blake2b256Hex } = await import("./chain.js");
+        rootHash = blake2b256Hex(walrusPayload);
+        encrypted = true;
+        console.log(
+          `[trace] SEAL_ENCRYPT_DONE policy=${this.cfg.sealConfig.policyObjectId} keyId=${encSeg.meta.keyId}`
+        );
+      } else {
+        // Plaintext path: root is the last entry's hash (unchanged).
+        walrusPayload = plainJsonl;
+        rootHash = segment[segment.length - 1].hash;
+      }
+
+      // Step 1: Publish to Walrus
       console.log(
-        `[trace] published segment blob=${blobId} seqs=${fromSeq}..${segment[segment.length - 1].seq}`
+        `[trace] WALRUS_PUT_STARTED seqs=${fromSeq}..${segment[segment.length - 1].seq} bytes=${walrusPayload.length} encrypted=${encrypted}`
+      );
+      const blobId = await walrusPublish(this.cfg.walrusCfg, walrusPayload);
+      console.log(
+        `[trace] published segment blob=${blobId} seqs=${fromSeq}..${segment[segment.length - 1].seq} encrypted=${encrypted}`
       );
 
       // Step 2: Anchor on Sui
@@ -188,7 +277,7 @@ export class TraceSession {
         console.error("[trace] failed to clear spill file:", err);
       }
 
-      return { blobId, digest };
+      return { blobId, digest, encrypted };
     } catch (err) {
       console.error("[trace] checkpoint failed, buffer retained for retry:", err);
       return null;

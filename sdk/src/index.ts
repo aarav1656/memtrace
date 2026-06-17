@@ -46,6 +46,22 @@ export { loadSignerFromKeystore, loadMemTraceEnv } from "./load-env.js";
 export type { MemTraceEnv } from "./load-env.js";
 export { readRegistryEntries, queryRegisteredEvents, registerAnchor, isRegistered } from "./registry.js";
 export type { AgentRegistryEntry, AgentRegistrySummary } from "./registry.js";
+export {
+  sealEncryptSegment,
+  sealDecryptSegment,
+  serializeEncryptedSegment,
+  parseEncryptedSegmentBlob,
+  isEncryptedSegmentBlob,
+  deriveSegmentKeyId,
+  createSealClient,
+  SEAL_KEY_SERVERS_TESTNET,
+  SEAL_COMMITTEE_TESTNET,
+} from "./seal.js";
+export type {
+  SealConfig,
+  EncryptedSegment,
+  EncryptedSegmentMeta,
+} from "./seal.js";
 
 export interface MemTraceOpenOptions {
   suiNetwork: "testnet" | "mainnet";
