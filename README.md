@@ -7,7 +7,7 @@
 ## What's new (V2)
 
 - **AgentRegistry on-chain shared object** (Sui ERC-8004 analog): Move package now exports an `AgentRegistry` that lets agents opt-in to on-chain discovery. SDK, CLI, and web UI all integrated. Registry object `0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef` deployed (commit 4c28119); registryPackageId `0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647` in deployment.json.
-- **Dual-proof agreement display** (F5): Web dashboard now renders both observation (agent reads state) and decision (agent acts) proofs from leash-adapter anchor entries. Live at https://memtrace-neon.vercel.app (commit 3c88750).
+- **Dual-proof agreement display** (F5): Web dashboard now renders both observation (agent reads state) and decision (agent acts) proofs from leash-adapter anchor entries. Live at https://memtrace-sui.vercel.app (commit 3c88750).
 - **Confidence-drift heat-map panel** (F6): Real-time decision confidence tracking with sparkline trend + per-session heat strip showing confidence decay over time. Deployed to prod (commit caf0e06).
 
 Every decision an agent makes is appended to a tamper-evident, hash-chained JSONL log, published to Walrus, and anchored on Sui through a cap-gated checkpoint object. A crashed or migrated agent resumes from its last checkpoint with full context. Anyone with the anchor ID can verify the entire history without the operator's cooperation.
@@ -24,7 +24,7 @@ Built for Sui Overflow 2026, Walrus track. First production user: Leash, a cappe
 | Demo trace anchor | `0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58` (800+ entries, 8+ sessions) |
 | Leash agent anchor | `0x378e5c489a1bd87a18b59472d1a400c589dae06b5f863a018579f65d4ab6cb5a` (live trading decisions) |
 | Latest trace blob | served by any Walrus aggregator, blob ID visible on the anchor object |
-| Web replay timeline | https://memtrace-neon.vercel.app (read-only, verifies the chain in your browser) |
+| Web replay timeline | https://memtrace-sui.vercel.app (read-only, verifies the chain in your browser) |
 
 ## Verify a trace right now, zero setup
 
