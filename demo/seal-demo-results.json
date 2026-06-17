@@ -1,11 +1,11 @@
 {
-  "blobId": "7ZauAYOyYJCwFILTQOUDTZ91AbC7ghzE6LjqDpGNO7I",
-  "rootHash": "40643c2af55928675ef6948766da75fb59db41b23c734e50da9d8fa41b66bad5",
-  "policyObjectId": "0x670888b40ad154b8609f8d341676d6f97ee6b8f9b5da61657c2e3a2fe11f18f8",
+  "blobId": "41BYL609BRGOuxnh9_beQqV_oyRQ4JPbENMIh-trKjU",
+  "rootHash": "73308688b2d00f9a3bab3fc49ee9466e723298e5a74a7c6f3b79f95de3da89f8",
+  "policyObjectId": "0xb0c84567089fbc58137ad93261b4549f0ae4da5ab2a9c61bbd643b3d8e828c4d",
   "packageId": "0xbfa29822eb736cae689f6fef6d22cf5f86c4503b0f2fe8653f0754c5ac439461",
-  "keyIdHex": "670888b40ad154b8609f8d341676d6f97ee6b8f9b5da61657c2e3a2fe11f18f80000000000000000",
+  "keyIdHex": "b0c84567089fbc58137ad93261b4549f0ae4da5ab2a9c61bbd643b3d8e828c4d0000000000000000",
   "network": "testnet",
   "walrusAggregator": "https://aggregator.walrus-testnet.walrus.space",
   "verifyPassed": true,
-  "timestamp": "2026-06-17T09:05:57.479Z"
+  "timestamp": "2026-06-17T09:10:57.950Z"
 }
