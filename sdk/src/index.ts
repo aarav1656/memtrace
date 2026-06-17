@@ -44,6 +44,8 @@ export { buildLineageGraph, renderLineageAscii } from "./lineage.js";
 export type { LineageNode, LineageEdge, LineageGraph } from "./lineage.js";
 export { loadSignerFromKeystore, loadMemTraceEnv } from "./load-env.js";
 export type { MemTraceEnv } from "./load-env.js";
+export { computeReputation } from "./reputation.js";
+export type { ReputationInput, ReputationResult, ReputationBreakdown } from "./reputation.js";
 export { readRegistryEntries, queryRegisteredEvents, registerAnchor, isRegistered } from "./registry.js";
 export type { AgentRegistryEntry, AgentRegistrySummary } from "./registry.js";
 export {
