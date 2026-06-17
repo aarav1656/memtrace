@@ -3,7 +3,10 @@
 /**
  * AgentsPage.tsx
  * /agents route: discovers all TraceAnchors via Checkpoint events,
- * reads each anchor's live state, shows a sortable table with inline Verify.
+ * reads each anchor's live state, shows a leaderboard sorted by reputation score.
+ *
+ * Reputation is computed from on-chain facts only — every input is independently
+ * recomputable from public Sui + Walrus data. See @memtrace/core computeReputation.
  *
  * Data: 100% client-fetched, zero server state, static export compatible.
  * Bounded paging: max 10 pages of Checkpoint events (CLAUDE.md getLogs convention).
@@ -13,8 +16,8 @@ import { useState, useEffect, useCallback } from "react";
 import { discoverAnchors, readAnchorState } from "../lib/sui";
 import { fetchSegment } from "../lib/walrus";
 import type { AnchorSummary, AnchorState } from "../lib/sui";
-import { verifyChain, verifyChainWithRoot } from "@memtrace/core";
-import type { TraceEntry } from "@memtrace/core";
+import { verifyChain, verifyChainWithRoot, computeReputation } from "@memtrace/core";
+import type { TraceEntry, ReputationResult } from "@memtrace/core";
 import { suiscanObjectUrl } from "../lib/constants";
 
 // ─── types ────────────────────────────────────────────────────────────────────
@@ -22,6 +25,7 @@ import { suiscanObjectUrl } from "../lib/constants";
 interface AgentRow extends AnchorSummary {
   state: AnchorState | null;
   loadError: string | null;
+  reputation: ReputationResult | null;
 }
 
 type VerifyStatus =
@@ -48,13 +52,16 @@ function truncAddr(s: string, n = 6): string {
   return `${s.slice(0, n + 2)}…${s.slice(-n)}`;
 }
 
+function scoreColor(score: number): string {
+  if (score >= 75) return "text-emerald-400";
+  if (score >= 50) return "text-blue-400";
+  if (score >= 25) return "text-amber-400";
+  return "text-muted";
+}
+
 // ─── VerifyButton ─────────────────────────────────────────────────────────────
 
-function VerifyButton({
-  row,
-}: {
-  row: AgentRow;
-}) {
+function VerifyButton({ row }: { row: AgentRow }) {
   const [status, setStatus] = useState<VerifyStatus>({ status: "idle" });
 
   const runVerify = useCallback(async () => {
@@ -162,6 +169,141 @@ function VerifyButton({
   );
 }
 
+// ─── ReputationBadge + breakdown popover ──────────────────────────────────────
+
+function ReputationBadge({ row }: { row: AgentRow }) {
+  const [open, setOpen] = useState(false);
+  const rep = row.reputation;
+
+  if (!rep) {
+    return <span className="font-mono text-xs text-muted/40 animate-pulse">…</span>;
+  }
+
+  return (
+    <div className="relative flex justify-end">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 cursor-pointer group"
+        title="Click to see score breakdown"
+        aria-expanded={open}
+      >
+        {/* Live / stale dot */}
+        <span
+          className={`w-2 h-2 rounded-full shrink-0 ${
+            rep.isLive ? "bg-emerald-400 animate-pulse" : "bg-white/20"
+          }`}
+          title={rep.isLive ? "live (checkpoint < 1h)" : "stale (checkpoint > 1h)"}
+        />
+        <span className={`font-mono text-sm font-semibold tabular-nums ${scoreColor(rep.score)}`}>
+          {rep.score}
+        </span>
+        <span className="text-muted/40 text-xs group-hover:text-muted transition-colors">▾</span>
+      </button>
+
+      {open && (
+        <div
+          className="absolute right-0 top-8 z-50 w-72 bg-[#111] border border-white/10 rounded-xl p-4 shadow-2xl text-xs"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-fg/70 font-medium">Score Breakdown</span>
+            <button
+              onClick={() => setOpen(false)}
+              className="text-muted hover:text-fg transition-colors text-base leading-none"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <BreakdownRow
+              label="Entries (max 40)"
+              value={rep.breakdown.entryScore}
+              max={40}
+              detail={`${row.state?.entryCount ?? "?"} entries / 1000 cap`}
+            />
+            <BreakdownRow
+              label="Checkpoints (max 25)"
+              value={rep.breakdown.checkpointScore}
+              max={25}
+              detail={`${row.checkpointCount} checkpoints / 20 cap`}
+            />
+            <BreakdownRow
+              label="Sessions (max 15)"
+              value={rep.breakdown.sessionScore}
+              max={15}
+              detail={`${row.state?.sessionCount ?? "?"} sessions / 10 cap`}
+            />
+            <BreakdownRow
+              label="Recency (max 15)"
+              value={rep.breakdown.recencyScore}
+              max={15}
+              detail={
+                rep.isLive
+                  ? "live (< 1h)"
+                  : rep.ageHours >= 0
+                  ? `${rep.ageHours.toFixed(1)}h ago`
+                  : "no checkpoints"
+              }
+            />
+            <BreakdownRow
+              label="Chain integrity (max 5)"
+              value={rep.breakdown.integrityScore}
+              max={5}
+              detail={rep.breakdown.integrityScore === 5 ? "clean" : "not verified"}
+            />
+          </div>
+
+          <div className="mt-3 pt-3 border-t border-white/[0.06] flex items-center justify-between">
+            <span className="text-fg/50 font-medium">Total</span>
+            <span className={`font-mono font-bold text-base ${scoreColor(rep.score)}`}>
+              {rep.score} / 100
+            </span>
+          </div>
+
+          <p className="mt-3 text-muted/50 leading-relaxed text-[10px]">
+            Every input is recomputable from public data:{" "}
+            <code className="font-mono">sui_getObject</code> for entry/session counts,{" "}
+            Checkpoint events for checkpoint count + recency,{" "}
+            Walrus blob for chain integrity. No server involved.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BreakdownRow({
+  label,
+  value,
+  max,
+  detail,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  detail: string;
+}) {
+  const pct = Math.min((value / max) * 100, 100);
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-0.5">
+        <span className="text-muted/70">{label}</span>
+        <span className="font-mono tabular-nums text-fg/70">
+          {value.toFixed(1)} <span className="text-muted/40">/ {max}</span>
+        </span>
+      </div>
+      <div className="h-1.5 bg-white/[0.05] rounded-full overflow-hidden">
+        <div
+          className="h-full bg-accent/60 rounded-full transition-all duration-500"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div className="text-muted/40 mt-0.5">{detail}</div>
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function AgentsPage() {
@@ -177,32 +319,61 @@ export default function AgentsPage() {
         setDiscovering(true);
         setDiscoverError(null);
 
-        // 1. Discover all anchors via Checkpoint events (max 10 pages)
         const summaries = await discoverAnchors(10);
-
         if (cancelled) return;
 
-        // 2. Sort by entry count desc (we'll get real entry counts below)
         const initialRows: AgentRow[] = summaries.map((s) => ({
           ...s,
           state: null,
           loadError: null,
+          reputation: null,
         }));
 
         setRows(initialRows);
         setDiscovering(false);
 
-        // 3. Load each anchor's live state in parallel (fire and update individually)
+        // Load each anchor's live state + compute reputation in parallel
         await Promise.all(
           summaries.map(async (summary, idx) => {
             try {
               const state = await readAnchorState(summary.anchorId);
               if (cancelled) return;
+
+              // Compute chain integrity by fetching the latest blob
+              let chainIntegrityClean = false;
+              try {
+                if (state.latestBlobId) {
+                  const entries = await fetchSegment(state.latestBlobId);
+                  const chainResult = verifyChain(entries);
+                  chainIntegrityClean = chainResult.ok;
+                }
+              } catch (verifyErr) {
+                console.error(
+                  `[AgentsPage] chain verify failed for ${summary.anchorId}:`,
+                  verifyErr
+                );
+              }
+
+              const reputation = computeReputation({
+                entryCount: state.entryCount,
+                checkpointCount: summary.checkpointCount,
+                sessionCount: state.sessionCount,
+                latestCheckpointMs: summary.latestCheckpointTs,
+                chainIntegrityClean,
+              });
+
+              if (cancelled) return;
+
               setRows((prev) => {
                 const next = [...prev];
-                next[idx] = { ...next[idx], state, loadError: null };
-                // Sort by entryCount desc after each update
-                next.sort((a, b) => (b.state?.entryCount ?? 0) - (a.state?.entryCount ?? 0));
+                next[idx] = { ...next[idx], state, loadError: null, reputation };
+                // Sort by reputation score desc, then entryCount desc as tiebreaker
+                next.sort((a, b) => {
+                  const aScore = a.reputation?.score ?? -1;
+                  const bScore = b.reputation?.score ?? -1;
+                  if (bScore !== aScore) return bScore - aScore;
+                  return (b.state?.entryCount ?? 0) - (a.state?.entryCount ?? 0);
+                });
                 return next;
               });
             } catch (err) {
@@ -210,7 +381,7 @@ export default function AgentsPage() {
               if (cancelled) return;
               setRows((prev) => {
                 const next = [...prev];
-                next[idx] = { ...next[idx], state: null, loadError: String(err) };
+                next[idx] = { ...next[idx], state: null, loadError: String(err), reputation: null };
                 return next;
               });
             }
@@ -225,14 +396,16 @@ export default function AgentsPage() {
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
     <div className="min-h-screen bg-bg">
       <div className="max-w-7xl mx-auto px-6 lg:px-8 py-10">
         {/* Header */}
-        <header className="mb-10">
+        <header className="mb-8">
           <div className="flex items-start justify-between">
             <div>
               <div className="flex items-center gap-3 mb-1">
@@ -243,14 +416,31 @@ export default function AgentsPage() {
                 <span className="text-xs text-fg/60">agents</span>
               </div>
               <h1 className="text-xl font-semibold text-fg tracking-tight">
-                Agent Leaderboard
+                Agent Reputation Network
               </h1>
               <p className="text-muted text-sm mt-1 max-w-xl">
-                Verifiable track records. Every number on this page is recomputable from public data; click Verify to do it yourself.
+                Verifiable track records. Every score is computed from on-chain facts anyone can
+                recompute; it measures verifiable activity and integrity, not decision quality.
               </p>
             </div>
           </div>
         </header>
+
+        {/* Honest framing notice */}
+        <div className="mb-6 flex items-start gap-3 p-4 bg-white/[0.02] border border-white/[0.06] rounded-xl">
+          <span className="text-amber-400/60 text-lg leading-none shrink-0 mt-0.5">⚠</span>
+          <div className="space-y-1">
+            <p className="text-xs text-fg/60 leading-relaxed">
+              Reputation is computed from on-chain facts anyone can recompute: entry count,
+              checkpoint count, session count, checkpoint recency, and chain integrity. It measures{" "}
+              <strong className="text-fg/80">verifiable activity and integrity</strong>, not decision quality.
+            </p>
+            <p className="text-xs text-muted/50">
+              Only agents with an on-chain TraceAnchor can be scored here.
+              TuskPoint and WalrOS agents do not appear because they have no on-chain monotonic anchor.
+            </p>
+          </div>
+        </div>
 
         {/* Discovery error */}
         {discoverError && (
@@ -292,12 +482,13 @@ export default function AgentsPage() {
         {!discovering && rows.length > 0 && (
           <div className="bg-surface border border-white/[0.06] rounded-xl overflow-hidden">
             {/* Table header */}
-            <div className="grid grid-cols-[1fr_80px_72px_96px_96px_100px] gap-4 px-6 py-3 border-b border-white/[0.06] text-xs text-muted uppercase tracking-widest font-medium">
+            <div className="grid grid-cols-[1fr_72px_64px_80px_80px_88px_100px] gap-4 px-6 py-3 border-b border-white/[0.06] text-xs text-muted uppercase tracking-widest font-medium">
               <span>Agent</span>
               <span className="text-right tabular-nums">Entries</span>
               <span className="text-right tabular-nums">Sessions</span>
               <span className="text-right tabular-nums">Checkpoints</span>
               <span className="text-right">Last seen</span>
+              <span className="text-right">Reputation ▾</span>
               <span className="text-right">Integrity</span>
             </div>
 
@@ -318,8 +509,10 @@ export default function AgentsPage() {
           </p>
           <p className="text-xs text-muted/40 max-w-lg leading-relaxed">
             <span className="inline-block px-1.5 py-0.5 rounded text-xs font-medium bg-accent/10 text-accent border border-accent/20 mr-1.5">reg</span>
-            means the agent opted in to the on-chain AgentRegistry. Track-record numbers
-            are always recomputed from chain, never self-reported.
+            means the agent opted in to the on-chain AgentRegistry.
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse mx-1.5 align-middle" />
+            live badge means a checkpoint landed in the last hour.
+            Reputation scores are auto-updated on page load; click the score to see the breakdown.
           </p>
         </div>
       </div>
@@ -333,12 +526,10 @@ function AgentTableRow({ row }: { row: AgentRow }) {
   const agentId = row.state?.agentId ?? (row.registryAgentId || "loading…");
   const entries = row.state?.entryCount ?? null;
   const sessions = row.state?.sessionCount ?? null;
-  const lastSeen = row.latestCheckpointTs
-    ? ageLabel(row.latestCheckpointTs)
-    : "unknown";
+  const lastSeen = row.latestCheckpointTs ? ageLabel(row.latestCheckpointTs) : "unknown";
 
   return (
-    <div className="grid grid-cols-[1fr_80px_72px_96px_96px_100px] gap-4 px-6 py-4 border-b border-white/[0.04] last:border-0 hover:bg-white/[0.02] transition-colors duration-150 items-center">
+    <div className="grid grid-cols-[1fr_72px_64px_80px_80px_88px_100px] gap-4 px-6 py-4 border-b border-white/[0.04] last:border-0 hover:bg-white/[0.02] transition-colors duration-150 items-center">
       {/* Agent identity */}
       <div className="min-w-0">
         <div className="flex items-center gap-2">
@@ -403,6 +594,11 @@ function AgentTableRow({ row }: { row: AgentRow }) {
       {/* Last seen */}
       <div className="text-right">
         <span className="text-xs text-muted tabular-nums">{lastSeen}</span>
+      </div>
+
+      {/* Reputation score */}
+      <div className="flex justify-end">
+        <ReputationBadge row={row} />
       </div>
 
       {/* Verify */}
