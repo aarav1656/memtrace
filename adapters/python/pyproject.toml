@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memtrace"
+version = "0.1.0"
+description = "Verifiable, Walrus-backed, Sui-anchored agent memory for Python and LangGraph"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "MemTrace" }]
+keywords = ["sui", "walrus", "langgraph", "langchain", "agent-memory", "provenance"]
+dependencies = []  # stdlib-only core: no supply-chain surface
+
+[project.optional-dependencies]
+langchain = ["langchain-core>=0.2"]
+dev = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://memtrace-sui.vercel.app"
+
+[tool.setuptools]
+packages = ["memtrace"]
