@@ -56,6 +56,28 @@ a = read_anchor("0x<anchorId>", "testnet")
 verify_chain_with_root(entries, a.root_hash)
 ```
 
+## Sui-anchored (not just Walrus)
+
+The adapter commits the trace root on Sui via the real deployed `trace::checkpoint`, so a
+Python/LangGraph agent's memory is anchored on-chain with the same contract the TypeScript
+SDK uses (not Walrus-only like LangGraph checkpointer competitors):
+
+```python
+from memtrace import AnchorConfig, anchor_checkpoint, read_anchor
+
+cp = handler.checkpoint()                       # {'blobId', 'rootHash'} on Walrus
+cfg = AnchorConfig(package_id=PKG, anchor_id=ANCHOR, cap_id=CAP)
+tx = anchor_checkpoint(cfg, cp["blobId"], from_seq=0, to_seq=6, root_hash_hex=cp["rootHash"])
+assert read_anchor(ANCHOR).root_hash == cp["rootHash"]   # on-chain root == local root
+```
+
+`anchor_checkpoint` submits a real signed transaction through the `sui` CLI (same
+prerequisite the TS path has: a configured signer + a TraceAnchor/TraceCap). Verified live:
+Python published Walrus blob `a15TtBilb8HH2OhA6O0KPiKFB_ChPxefS-l2IRNjJYI`, committed it on
+Sui (tx `Deauvs7iKcgKd5UitVJMVUZpR5YtM8aohuMuWGseS8Ti`, anchor
+`0x801cdf1ce2f116b0c2fb2c31308995d944e0aa1fc1b0b0b1860d375f1367c2a8`), and the on-chain
+`root_hash` matched the locally computed root. See `examples/anchored_demo.py`.
+
 ## Cross-language proof
 
 `tests/test_parity.py` recomputes every hash in the TS-generated golden fixture
