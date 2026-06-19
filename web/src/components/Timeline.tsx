@@ -115,7 +115,7 @@ export default function Timeline({
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.06]">
         <div className="flex items-center gap-4">
-          <h3 className="text-fg font-semibold text-sm">Timeline</h3>
+          <h3 className="text-fg font-semibold text-sm">Forensic Timeline</h3>
           {loading && (
             <span className="text-xs text-muted animate-pulse">loading…</span>
           )}
@@ -139,7 +139,7 @@ export default function Timeline({
             }`}
             title="Show only decisions and actions (the agent's narrative)"
           >
-            {storyMode ? "story" : "story"}
+            story
           </button>
 
           {/* Live tail toggle */}
@@ -147,12 +147,12 @@ export default function Timeline({
             onClick={onToggleLiveTail}
             className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-medium border transition-colors duration-150 ${
               liveTailEnabled
-                ? "bg-success/10 text-success border-success/20 hover:bg-success/20"
+                ? "bg-accent/10 text-accent-hi border-accent/20 hover:bg-accent/20"
                 : "bg-white/[0.02] text-muted border-white/[0.06] hover:bg-white/[0.06]"
             }`}
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${liveTailEnabled ? "bg-success animate-pulse" : "bg-muted"}`}
+              className={`w-1.5 h-1.5 rounded-full ${liveTailEnabled ? "bg-accent-hi animate-pulse" : "bg-muted"}`}
             />
             {liveTailEnabled ? "live" : "paused"}
           </button>
@@ -198,24 +198,22 @@ export default function Timeline({
       {/* Session track + scrubber */}
       <div className="px-6 py-4 border-b border-white/[0.06]">
         {/* Session color track */}
-        <div className="relative h-6 flex rounded overflow-hidden mb-2">
+        <div className="relative h-3 flex rounded-full overflow-hidden mb-3">
           {sessionSegments.length > 0 ? (
             sessionSegments.map((seg, i) => (
               <div
                 key={i}
-                className="flex items-center justify-center text-xs font-mono text-white/60 overflow-hidden transition-all"
+                className="transition-all"
                 style={{
                   flex: seg.count,
                   backgroundColor: sessionColor(seg.session),
                   borderRight: i < sessionSegments.length - 1 ? "1px solid rgba(0,0,0,0.3)" : "none",
                 }}
                 title={`Session ${seg.session}: ${seg.count} entries (seq ${seg.fromSeq}–${seg.toSeq})`}
-              >
-                {seg.count > (totalEntries / 20) ? seg.session : ""}
-              </div>
+              />
             ))
           ) : (
-            <div className="flex-1 bg-white/[0.04] rounded" />
+            <div className="flex-1 bg-white/[0.04] rounded-full" />
           )}
 
           {/* Checkpoint markers */}
@@ -247,12 +245,12 @@ export default function Timeline({
           aria-label="Timeline scrubber"
         />
 
-        <div className="flex justify-between mt-1">
-          <span className="text-xs font-mono text-muted">seq 0</span>
+        <div className="flex justify-between mt-1.5">
+          <span className="text-xs font-mono text-muted tabular-nums">seq 0</span>
           {highlightSeq !== null && (
-            <span className="text-xs font-mono text-accent-hi">seq {highlightSeq}</span>
+            <span className="text-xs font-mono text-accent-hi tabular-nums">seq {highlightSeq}</span>
           )}
-          <span className="text-xs font-mono text-muted">
+          <span className="text-xs font-mono text-muted tabular-nums">
             seq {entries.length > 0 ? entries[entries.length - 1].seq : 0}
           </span>
         </div>

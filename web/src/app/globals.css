@@ -4,7 +4,7 @@
 
 @layer base {
   html {
-    background-color: #0a0a14;
+    background-color: #0a0a0f;
     color: #ededed;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -22,10 +22,10 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #2d2d4a;
+    background: #1e1e2e;
     border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3d3d6a;
+    background: #2d2d40;
   }
 }

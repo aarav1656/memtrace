@@ -86,7 +86,6 @@ export default function ReplayPage() {
   /** Initial load — re-runs when anchorId changes */
   useEffect(() => {
     let cancelled = false;
-    // Reset state when anchor changes
     setAnchor(null);
     setCheckpoints([]);
     setEntries([]);
@@ -140,57 +139,89 @@ export default function ReplayPage() {
 
   return (
     <div className="min-h-screen bg-bg">
-      <div className="max-w-7xl mx-auto px-6 lg:px-8 py-10">
-        {/* Page header */}
-        <header className="mb-8">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-6">
-              <div>
-                <h1 className="text-xl font-semibold text-fg tracking-tight">
-                  MemTrace
-                </h1>
-                <p className="text-muted text-sm mt-1">
-                  Verifiable agent memory timeline, powered by Walrus and Sui.
-                </p>
-              </div>
-              <a
-                href="/agents"
-                className="text-xs text-muted hover:text-fg transition-colors border border-white/[0.08] rounded px-2.5 py-1 hover:border-white/[0.16]"
-              >
-                all agents
-              </a>
-            </div>
+      {/* Nav */}
+      <nav className="border-b border-white/[0.05] bg-bg/80 backdrop-blur-sm sticky top-0 z-10">
+        <div className="max-w-7xl mx-auto px-6 lg:px-8 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span className="text-fg font-semibold tracking-tight">MemTrace</span>
+            <span className="text-muted text-xs font-mono hidden sm:block">forensic timeline</span>
+          </div>
+          <div className="flex items-center gap-4">
+            <a
+              href="/agents"
+              className="text-xs text-muted hover:text-fg transition-colors border border-white/[0.08] rounded px-2.5 py-1 hover:border-white/[0.16]"
+            >
+              all agents
+            </a>
             <a
               href={suiscanObjectUrl(anchorId)}
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs text-muted hover:text-fg transition-colors font-mono"
             >
-              view anchor
+              {anchorId.slice(0, 8)}…{anchorId.slice(-6)}
             </a>
           </div>
-        </header>
+        </div>
+      </nav>
 
-        {/* Anchor header */}
-        <section className="mb-6">
+      {/* Hero */}
+      <section className="max-w-7xl mx-auto px-6 lg:px-8 pt-16 pb-12">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-12 items-center">
+          <div>
+            <h1 className="text-3xl lg:text-4xl font-semibold text-fg leading-snug tracking-tight mb-4">
+              Forensic memory for autonomous agents
+            </h1>
+            <p className="text-muted text-base leading-relaxed max-w-prose mb-6">
+              Hash-chained decision logs anchored on Sui. Every entry verified, nothing erased.
+            </p>
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-accent/10 text-accent-hi border border-accent/20">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent-hi animate-pulse shrink-0" />
+                Live 24/7
+              </span>
+              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-white/[0.04] text-fg/70 border border-white/[0.08]">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
+                  <path d="M6 1L7.5 4.5H11L8.25 6.75L9.25 10.5L6 8.5L2.75 10.5L3.75 6.75L1 4.5H4.5L6 1Z" fill="currentColor" opacity="0.8"/>
+                </svg>
+                On-chain anchored
+              </span>
+              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-white/[0.04] text-fg/70 border border-white/[0.08]">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
+                  <rect x="1" y="3" width="10" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.2" fill="none"/>
+                  <path d="M4 3V2.5C4 1.67 4.67 1 5.5 1H6.5C7.33 1 8 1.67 8 2.5V3" stroke="currentColor" strokeWidth="1.2" fill="none"/>
+                </svg>
+                blake2b-256
+              </span>
+            </div>
+          </div>
+
+          {/* Mini timeline preview */}
+          <MiniTimelinePreview />
+        </div>
+      </section>
+
+      <div className="max-w-7xl mx-auto px-6 lg:px-8 pb-16">
+        {/* Trust Anchor */}
+        <div className="mb-6 mt-2">
           <AnchorHeader
             anchor={anchor}
             loading={anchorLoading}
             error={anchorError}
           />
-        </section>
+        </div>
 
         {/* Entries error */}
         {entriesError && (
-          <div className="mb-6 p-4 bg-danger/5 border border-danger/20 rounded-xl">
+          <div className="my-6 p-4 bg-danger/5 border border-danger/20 rounded-xl">
             <p className="text-danger text-sm font-mono">
               [entries] {entriesError}
             </p>
           </div>
         )}
 
-        {/* Main content: timeline + verify */}
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
+        {/* Main: timeline + sidebar */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start mt-6">
           <Timeline
             entries={entries}
             checkpoints={checkpoints}
@@ -204,7 +235,7 @@ export default function ReplayPage() {
             <ConfidenceDriftPanel entries={entries} loading={entriesLoading} />
             <DualProofPanel anchor={anchor} anchorId={anchorId} />
             <TamperPanel entries={entries} onTamperedSeq={setTamperedSeq} />
-            <InfoPanel anchor={anchor} checkpoints={checkpoints} />
+            <CheckpointHistoryPanel anchor={anchor} checkpoints={checkpoints} />
           </div>
         </div>
       </div>
@@ -212,7 +243,43 @@ export default function ReplayPage() {
   );
 }
 
-function InfoPanel({
+function MiniTimelinePreview() {
+  const items = [
+    { seq: 5321, kind: "decision", color: "#3b82f6", text: "Route call to fallback model" },
+    { seq: 5322, kind: "action", color: "#10b981", text: "Executed API request" },
+    { seq: 5323, kind: "observation", color: "#8b5cf6", text: "Received 200 OK response" },
+  ];
+
+  return (
+    <div className="hidden lg:flex flex-col gap-1 w-72">
+      {items.map((item) => (
+        <div
+          key={item.seq}
+          className="bg-surface border border-white/[0.06] rounded-lg px-3 py-2.5 flex items-start gap-3"
+        >
+          <div
+            className="w-1 self-stretch rounded-full shrink-0 mt-0.5"
+            style={{ backgroundColor: item.color + "88" }}
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 mb-0.5">
+              <span
+                className="text-[10px] font-mono font-medium px-1.5 py-px rounded"
+                style={{ color: item.color, backgroundColor: item.color + "18" }}
+              >
+                {item.kind}
+              </span>
+              <span className="text-[10px] font-mono text-muted/50 tabular-nums">#{item.seq}</span>
+            </div>
+            <p className="text-xs text-fg/60 truncate">{item.text}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CheckpointHistoryPanel({
   anchor,
   checkpoints,
 }: {
@@ -222,8 +289,8 @@ function InfoPanel({
   if (!anchor) return null;
 
   return (
-    <div className="bg-surface border border-white/[0.06] rounded-xl p-6">
-      <h3 className="text-fg font-semibold text-sm mb-4">Checkpoints</h3>
+    <div className="bg-surface border border-white/[0.06] rounded-xl p-6 hover:bg-white/[0.02] hover:border-white/[0.1] hover:-translate-y-[2px] transition-all duration-150">
+      <h3 className="text-fg font-semibold text-sm mb-4">Checkpoint History</h3>
       {checkpoints.length === 0 ? (
         <p className="text-muted text-xs">No checkpoints anchored yet for this trace.</p>
       ) : (
@@ -237,10 +304,10 @@ function InfoPanel({
                 className="flex items-center justify-between py-1.5 border-b border-white/[0.04] last:border-0"
               >
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-mono text-fg/70">
-                    seq {cp.fromSeq} to {cp.toSeq}
+                  <span className="text-xs font-mono text-fg/70 tabular-nums">
+                    seq {cp.fromSeq} <span className="text-muted/40">&#8594;</span> {cp.toSeq}
                   </span>
-                  <span className="text-xs text-muted">
+                  <span className="text-xs text-muted font-mono">
                     session {cp.session}
                   </span>
                 </div>

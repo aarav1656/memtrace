@@ -6,13 +6,13 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: "#0a0a14",
-        surface: "#111120",
-        "surface-hi": "#18182a",
+        bg: "#0a0a0f",
+        surface: "#111118",
+        "surface-hi": "#18181f",
         fg: "#ededed",
         muted: "#6b7280",
-        accent: "#6366f1",
-        "accent-hi": "#818cf8",
+        accent: "#14b8a6",
+        "accent-hi": "#2dd4bf",
         success: "#10b981",
         danger: "#ef4444",
         warn: "#f59e0b",
@@ -24,11 +24,10 @@ export default {
         "kind-handoff": "#a855f7",
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "ui-monospace", "monospace"],
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
     },
   },
   plugins: [],
 };
-
