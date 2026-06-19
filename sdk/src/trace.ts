@@ -29,6 +29,7 @@ import {
   serializeEncryptedSegment,
   type SealConfig,
 } from "./seal.js";
+import type { MemWalBridge } from "./memwal.js";
 
 export interface TraceConfig {
   anchorCfg: AnchorConfig;
@@ -55,6 +56,20 @@ export interface TraceConfig {
    * Initialized SealClient (from createSealClient). Required when sealConfig is set.
    */
   sealClient?: SealClient;
+  /**
+   * Optional MemWal bridge. When provided, every successful checkpoint mirrors
+   * its commitment (blob + root + seq range) into Walrus Memory via the real
+   * MemWal relayer. The call is gated and non-fatal: when the relayer is
+   * unreachable or the account is not present on this network, the bridge
+   * returns a "skipped" reason and the checkpoint still succeeds. Construct via
+   * MemWalBridge.fromEnv(); pass null/undefined to disable.
+   */
+  memWalBridge?: MemWalBridge | null;
+  /**
+   * Agent id of the anchor (from on-chain state). Used only to enrich the MemWal
+   * memory text. Optional; the mirror works without it.
+   */
+  agentId?: string;
 }
 
 export class TraceSession {
@@ -120,6 +135,15 @@ export class TraceSession {
       clearInterval(this.timer);
       this.timer = null;
     }
+  }
+
+  /**
+   * Best-effort numeric session for MemWal memory metadata. The SDK session
+   * label is a string like "s-3"; extract the trailing integer, else 0.
+   */
+  private parseSessionNumber(): number {
+    const m = /(\d+)\s*$/.exec(this.session);
+    return m ? Number(m[1]) : 0;
   }
 
   /**
@@ -265,6 +289,35 @@ export class TraceSession {
         toSeq,
         rootHash
       );
+
+      // Step 2b: Mirror the committed checkpoint into MemWal (Walrus Memory) when
+      // a bridge is configured. This runs on the LIVE checkpoint path so the 24/7
+      // anchor actually attempts the mirror. It is non-fatal: a "skipped" result
+      // (relayer unreachable / account not on this network) is logged, not thrown,
+      // so the checkpoint stays committed regardless.
+      if (this.cfg.memWalBridge) {
+        try {
+          const sessionNum = this.parseSessionNumber();
+          const res = await this.cfg.memWalBridge.rememberCheckpoint({
+            anchorId: this.cfg.anchorCfg.anchorId,
+            blobId,
+            rootHash,
+            fromSeq,
+            toSeq,
+            session: sessionNum,
+            agentId: this.cfg.agentId,
+          });
+          if (res.status === "remembered") {
+            console.log(
+              `[trace] MEMWAL_REMEMBERED job=${res.jobId} namespace=${res.namespace} seqs=${fromSeq}..${toSeq}`
+            );
+          } else {
+            console.log(`[trace] MEMWAL_SKIPPED reason="${res.reason}" seqs=${fromSeq}..${toSeq}`);
+          }
+        } catch (err) {
+          console.error("[trace] MemWal mirror threw (checkpoint unaffected):", String(err));
+        }
+      }
 
       // Step 3: Only clear buffer after successful anchor
       this.buffer = [];

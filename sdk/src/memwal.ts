@@ -30,8 +30,14 @@ import { MemWal } from "@mysten-incubation/memwal";
 export interface MemWalBridgeConfig {
   /** Ed25519 delegate private key (hex), authorized on the MemWalAccount. */
   key: string;
-  /** MemWalAccount object id on Sui. */
-  accountId: string;
+  /**
+   * MemWalAccount object id on Sui. Optional: when absent, the bridge still
+   * constructs and probes relayer health on the live checkpoint path, but a
+   * remember request fails server-side (no account bound), surfaced as a real
+   * "skipped" reason rather than a fabricated success. Provide it (mainnet) to
+   * make the mirror land.
+   */
+  accountId?: string;
   /** Relayer URL. Default https://relayer.memwal.ai/. */
   serverUrl?: string;
   /** Memory namespace (default "memtrace"). */
@@ -76,11 +82,16 @@ export function loadMemWalConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env
 ): MemWalBridgeConfig | null {
   const key = env["MEMWAL_KEY"];
-  const accountId = env["MEMWAL_ACCOUNT_ID"];
-  if (!key || !accountId) return null;
+  // The delegate key is the only hard requirement to ACTIVATE the bridge on the
+  // live checkpoint path: with just the key, the bridge probes the public
+  // relayer health endpoint (no account/signing needed) and attempts a remember.
+  // MEMWAL_ACCOUNT_ID is optional here — without it the remember is rejected
+  // server-side and surfaced as a real "skipped" reason, never faked. With it
+  // (a real account bound to this key on the relayer's network) the mirror lands.
+  if (!key) return null;
   return {
     key,
-    accountId,
+    accountId: env["MEMWAL_ACCOUNT_ID"],
     serverUrl: env["MEMWAL_SERVER_URL"],
     namespace: env["MEMWAL_NAMESPACE"] ?? "memtrace",
   };
@@ -108,23 +119,31 @@ export class MemWalBridge {
   private client: MemWal;
   private namespace: string;
   private serverUrl: string;
+  private accountId: string;
   private healthy: boolean | null = null;
 
-  private constructor(client: MemWal, namespace: string, serverUrl: string) {
+  private constructor(
+    client: MemWal,
+    namespace: string,
+    serverUrl: string,
+    accountId: string
+  ) {
     this.client = client;
     this.namespace = namespace;
     this.serverUrl = serverUrl;
+    this.accountId = accountId;
   }
 
   static create(cfg: MemWalBridgeConfig): MemWalBridge {
     const serverUrl = cfg.serverUrl ?? "https://relayer.memwal.ai/";
+    const accountId = cfg.accountId ?? "";
     const client = MemWal.create({
       key: cfg.key,
-      accountId: cfg.accountId,
+      accountId,
       serverUrl,
       namespace: cfg.namespace ?? "memtrace",
     });
-    return new MemWalBridge(client, cfg.namespace ?? "memtrace", serverUrl);
+    return new MemWalBridge(client, cfg.namespace ?? "memtrace", serverUrl, accountId);
   }
 
   /** Build from env, or null if MEMWAL_KEY/MEMWAL_ACCOUNT_ID are absent. */
@@ -164,6 +183,17 @@ export class MemWalBridge {
       return {
         status: "skipped",
         reason: `MemWal relayer ${this.serverUrl} unreachable or account not present on this network`,
+      };
+    }
+    if (!this.accountId) {
+      // Relayer is reachable (health probe passed on the live path), but no
+      // MemWalAccount is bound to this delegate key here. A remember would be
+      // rejected server-side, so we report the real reason instead of faking
+      // acceptance. Set MEMWAL_ACCOUNT_ID (a real account on the relayer's
+      // network) to make the mirror land.
+      return {
+        status: "skipped",
+        reason: `MemWal relayer ${this.serverUrl} reachable but MEMWAL_ACCOUNT_ID is not set; no account bound to delegate key on this network`,
       };
     }
     const text = checkpointToMemoryText(cp);

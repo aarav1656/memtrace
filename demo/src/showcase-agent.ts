@@ -21,7 +21,7 @@
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import { MemTrace } from "@memtrace/core";
+import { MemTrace, MemWalBridge } from "@memtrace/core";
 import { loadSignerFromKeystore } from "@memtrace/core";
 import { SuiClient, getFullnodeUrl } from "@mysten/sui/client";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
@@ -377,6 +377,16 @@ async function main(): Promise<void> {
 
   const suiRpcUrl = `https://fullnode.${network}.sui.io:443`;
 
+  // MemWal bridge: mirror every checkpoint into Walrus Memory on the LIVE path.
+  // fromEnv() returns null unless MEMWAL_KEY + MEMWAL_ACCOUNT_ID are both set,
+  // in which case the 24/7 anchor's checkpoints attempt the mirror (and log a
+  // skip reason when the relayer is unreachable on this network). This is the
+  // real bridge on the live feeder, not a CLI-only one-shot.
+  const memWalBridge = MemWalBridge.fromEnv();
+  console.log(
+    `[showcase-agent] MemWal bridge ${memWalBridge ? "ACTIVE" : "inactive (MEMWAL_KEY/MEMWAL_ACCOUNT_ID not both set)"}`
+  );
+
   // Open MemTrace session
   const trace = await MemTrace.open({
     suiNetwork: network,
@@ -392,6 +402,7 @@ async function main(): Promise<void> {
     startSession: true,
     intervalMs: 300_000, // auto-checkpoint every 5 min
     spillPath: join(REPO_ROOT, ".showcase-spill.jsonl"),
+    memWalBridge, // mirror checkpoints into Walrus Memory on the live path
   });
 
   console.log("[showcase-agent] session open; entering market-watch loop...");

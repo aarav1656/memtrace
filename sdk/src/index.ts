@@ -24,6 +24,7 @@
 import { SuiClient, getFullnodeUrl } from "@mysten/sui/client";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 import { TraceSession, type TraceConfig } from "./trace.js";
+import { MemWalBridge } from "./memwal.js";
 import { resumeTrace, type ResumeResult } from "./resume.js";
 import { readAnchor, submitStartSession, type AnchorConfig, type AnchorState } from "./anchor.js";
 import { type WalrusConfig } from "./walrus.js";
@@ -121,6 +122,15 @@ export interface MemTraceOpenOptions {
   maxBufferSize?: number;
   /** If true, emit a start_session event on Sui and increment session_count. */
   startSession?: boolean;
+  /**
+   * MemWal mirror control. When `memWalBridge` is provided it is used as-is.
+   * Otherwise, if `memWalFromEnv` is true (default), MemWalBridge.fromEnv() is
+   * attempted so the live checkpoint path mirrors into Walrus Memory whenever
+   * MEMWAL_KEY + MEMWAL_ACCOUNT_ID are configured. Pass `memWalFromEnv: false`
+   * to opt out entirely.
+   */
+  memWalBridge?: MemWalBridge | null;
+  memWalFromEnv?: boolean;
 }
 
 export interface MemTraceResumeOptions {
@@ -189,6 +199,25 @@ export class MemTrace {
       await submitStartSession(anchorCfg, suiClient);
     }
 
+    // Resolve the MemWal bridge for the live checkpoint path. An explicit bridge
+    // wins; otherwise build from env unless opted out. Build is null when
+    // MEMWAL_KEY + MEMWAL_ACCOUNT_ID are not both present (the common testnet
+    // case), so this is safe to leave on by default.
+    const memWalFromEnv = opts.memWalFromEnv ?? true;
+    const memWalBridge =
+      opts.memWalBridge !== undefined
+        ? opts.memWalBridge
+        : memWalFromEnv
+        ? MemWalBridge.fromEnv()
+        : null;
+    if (memWalBridge) {
+      console.log("[memtrace] MemWal bridge active on checkpoint path");
+    } else {
+      console.log(
+        "[memtrace] MemWal bridge inactive (MEMWAL_KEY/MEMWAL_ACCOUNT_ID not both set); checkpoints will not mirror"
+      );
+    }
+
     const traceCfg: TraceConfig = {
       anchorCfg,
       walrusCfg,
@@ -199,6 +228,8 @@ export class MemTrace {
       spillPath: opts.spillPath,
       intervalMs: opts.intervalMs,
       maxBufferSize: opts.maxBufferSize,
+      memWalBridge,
+      agentId: anchor.agentId,
     };
 
     const traceSession = new TraceSession(traceCfg);
