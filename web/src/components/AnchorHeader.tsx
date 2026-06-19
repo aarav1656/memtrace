@@ -1,7 +1,37 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "framer-motion";
 import type { AnchorState } from "../lib/sui";
 import { suiscanObjectUrl, walrusBlobUrl, ANCHOR_ID } from "../lib/constants";
+
+function useCountUp(target: number, duration = 600): number {
+  const prefersReduced = useReducedMotion();
+  const [display, setDisplay] = useState(0);
+  const rafRef = useRef<number>(0);
+  const startRef = useRef<number>(0);
+  const startValRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (prefersReduced) { setDisplay(target); return; }
+    startRef.current = performance.now();
+    startValRef.current = display;
+
+    const step = (now: number) => {
+      const elapsed = now - startRef.current;
+      const t = Math.min(elapsed / duration, 1);
+      const ease = 1 - Math.pow(1 - t, 3);
+      setDisplay(Math.round(startValRef.current + (target - startValRef.current) * ease));
+      if (t < 1) rafRef.current = requestAnimationFrame(step);
+    };
+
+    rafRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target]);
+
+  return display;
+}
 
 interface Props {
   anchor: AnchorState | null;
@@ -71,6 +101,11 @@ function ShieldIcon() {
   );
 }
 
+function AnimatedCount({ value }: { value: number }) {
+  const display = useCountUp(value);
+  return <>{display.toLocaleString()}</>;
+}
+
 export default function AnchorHeader({ anchor, loading, error }: Props) {
   if (error) {
     return (
@@ -126,7 +161,7 @@ export default function AnchorHeader({ anchor, loading, error }: Props) {
           label="Entries"
           value={
             <span className="tabular-nums font-mono text-2xl font-bold text-fg">
-              {anchor.entryCount.toLocaleString()}
+              <AnimatedCount value={anchor.entryCount} />
             </span>
           }
         />
@@ -134,7 +169,7 @@ export default function AnchorHeader({ anchor, loading, error }: Props) {
           label="Sessions"
           value={
             <span className="tabular-nums font-mono text-2xl font-bold text-fg">
-              {anchor.sessionCount}
+              <AnimatedCount value={anchor.sessionCount} />
             </span>
           }
         />

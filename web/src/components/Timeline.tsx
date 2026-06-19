@@ -1,10 +1,23 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
+import { motion, AnimatePresence, useReducedMotion, type Easing } from "framer-motion";
 import type { TraceEntry } from "@memtrace/core";
 import type { CheckpointEvent } from "../lib/sui";
 import { KIND_COLORS, KIND_BG } from "../lib/constants";
 import EntryCard from "./EntryCard";
+
+const EASE_OUT: Easing = "easeOut";
+
+const entryVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: (i: number) => ({
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.25, ease: EASE_OUT, delay: Math.min(i * 0.03, 0.45) },
+  }),
+  exit: { opacity: 0, transition: { duration: 0.15 } },
+};
 
 interface Props {
   entries: TraceEntry[];
@@ -30,6 +43,7 @@ export default function Timeline({
   onToggleLiveTail,
   tamperedSeq,
 }: Props) {
+  const prefersReduced = useReducedMotion();
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [storyMode, setStoryMode] = useState(false);
   const [kindFilter, setKindFilter] = useState<Set<Kind>>(new Set());
@@ -292,14 +306,34 @@ export default function Timeline({
           </div>
         )}
 
-        {visibleEntries.map((entry) => (
-          <EntryCard
-            key={entry.seq}
-            entry={entry}
-            highlighted={entry.seq === highlightSeq}
-            tampered={tamperedSeq != null && entry.seq === tamperedSeq}
-          />
-        ))}
+        <AnimatePresence initial={false}>
+          {visibleEntries.map((entry, i) =>
+            prefersReduced ? (
+              <EntryCard
+                key={entry.seq}
+                entry={entry}
+                highlighted={entry.seq === highlightSeq}
+                tampered={tamperedSeq != null && entry.seq === tamperedSeq}
+              />
+            ) : (
+              <motion.div
+                key={entry.seq}
+                custom={i}
+                variants={entryVariants}
+                initial="hidden"
+                animate="show"
+                exit="exit"
+                layout={false}
+              >
+                <EntryCard
+                  entry={entry}
+                  highlighted={entry.seq === highlightSeq}
+                  tampered={tamperedSeq != null && entry.seq === tamperedSeq}
+                />
+              </motion.div>
+            )
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

@@ -13,6 +13,9 @@
  */
 
 import { useState, useEffect, useCallback } from "react";
+import { motion, useReducedMotion, type Easing } from "framer-motion";
+
+const EASE_OUT: Easing = "easeOut";
 import { discoverAnchors, readAnchorState } from "../lib/sui";
 import { fetchSegment } from "../lib/walrus";
 import type { AnchorSummary, AnchorState } from "../lib/sui";
@@ -307,6 +310,7 @@ function BreakdownRow({
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function AgentsPage() {
+  const prefersReduced = useReducedMotion();
   const [rows, setRows] = useState<AgentRow[]>([]);
   const [discovering, setDiscovering] = useState(true);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
@@ -493,9 +497,20 @@ export default function AgentsPage() {
             </div>
 
             {/* Rows */}
-            {rows.map((row) => (
-              <AgentTableRow key={row.anchorId} row={row} />
-            ))}
+            <motion.div
+              initial={prefersReduced ? "show" : "hidden"}
+              animate="show"
+              variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.1 } } }}
+            >
+              {rows.map((row) => (
+                <motion.div
+                  key={row.anchorId}
+                  variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE_OUT } } }}
+                >
+                  <AgentTableRow row={row} />
+                </motion.div>
+              ))}
+            </motion.div>
           </div>
         )}
 

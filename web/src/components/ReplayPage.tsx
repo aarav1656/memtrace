@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { motion, useReducedMotion, type Easing } from "framer-motion";
 import type { TraceEntry } from "@memtrace/core";
 import { readAnchorState, queryCheckpointEvents } from "../lib/sui";
 import { fetchSegment } from "../lib/walrus";
@@ -12,6 +13,17 @@ import TamperPanel from "./TamperPanel";
 import ConfidenceDriftPanel from "./ConfidenceDriftPanel";
 import DualProofPanel from "./DualProofPanel";
 import { ANCHOR_ID, suiscanObjectUrl } from "../lib/constants";
+
+const EASE_OUT: Easing = "easeOut";
+
+const fadeUp = {
+  hidden: { opacity: 0, y: 20 },
+  show: (i: number) => ({
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.4, ease: EASE_OUT, delay: i * 0.08 },
+  }),
+};
 
 /** How often to poll anchor for live tail updates (ms) */
 const LIVE_POLL_MS = 15_000;
@@ -25,6 +37,7 @@ function getActiveAnchorId(): string {
 }
 
 export default function ReplayPage() {
+  const prefersReduced = useReducedMotion();
   const [anchorId, setAnchorId] = useState<string>(ANCHOR_ID);
   const [anchor, setAnchor] = useState<AnchorState | null>(null);
   const [checkpoints, setCheckpoints] = useState<CheckpointEvent[]>([]);
@@ -169,13 +182,31 @@ export default function ReplayPage() {
       <section className="max-w-7xl mx-auto px-6 lg:px-8 pt-16 pb-12">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-12 items-center">
           <div>
-            <h1 className="text-3xl lg:text-4xl font-semibold text-fg leading-snug tracking-tight mb-4">
+            <motion.h1
+              className="text-3xl lg:text-4xl font-semibold text-fg leading-snug tracking-tight mb-4"
+              variants={fadeUp}
+              initial={prefersReduced ? "show" : "hidden"}
+              animate="show"
+              custom={0}
+            >
               Forensic memory for autonomous agents
-            </h1>
-            <p className="text-muted text-base leading-relaxed max-w-prose mb-6">
+            </motion.h1>
+            <motion.p
+              className="text-muted text-base leading-relaxed max-w-prose mb-6"
+              variants={fadeUp}
+              initial={prefersReduced ? "show" : "hidden"}
+              animate="show"
+              custom={1}
+            >
               Hash-chained decision logs anchored on Sui. Every entry verified, nothing erased.
-            </p>
-            <div className="flex items-center gap-3 flex-wrap">
+            </motion.p>
+            <motion.div
+              className="flex items-center gap-3 flex-wrap"
+              variants={fadeUp}
+              initial={prefersReduced ? "show" : "hidden"}
+              animate="show"
+              custom={2}
+            >
               <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-accent/10 text-accent-hi border border-accent/20">
                 <span className="w-1.5 h-1.5 rounded-full bg-accent-hi animate-pulse shrink-0" />
                 Live 24/7
@@ -193,23 +224,29 @@ export default function ReplayPage() {
                 </svg>
                 blake2b-256
               </span>
-            </div>
+            </motion.div>
           </div>
 
           {/* Mini timeline preview */}
-          <MiniTimelinePreview />
+          <MiniTimelinePreview prefersReduced={!!prefersReduced} />
         </div>
       </section>
 
       <div className="max-w-7xl mx-auto px-6 lg:px-8 pb-16">
         {/* Trust Anchor */}
-        <div className="mb-6 mt-2">
+        <motion.div
+          className="mb-6 mt-2"
+          variants={fadeUp}
+          initial={prefersReduced ? "show" : "hidden"}
+          animate="show"
+          custom={0}
+        >
           <AnchorHeader
             anchor={anchor}
             loading={anchorLoading}
             error={anchorError}
           />
-        </div>
+        </motion.div>
 
         {/* Entries error */}
         {entriesError && (
@@ -222,28 +259,49 @@ export default function ReplayPage() {
 
         {/* Main: timeline + sidebar */}
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start mt-6">
-          <Timeline
-            entries={entries}
-            checkpoints={checkpoints}
-            loading={entriesLoading}
-            liveTailEnabled={liveTailEnabled}
-            onToggleLiveTail={toggleLiveTail}
-            tamperedSeq={tamperedSeq}
-          />
-          <div className="flex flex-col gap-6">
-            <VerifyPanel entries={entries} anchor={anchor} />
-            <ConfidenceDriftPanel entries={entries} loading={entriesLoading} />
-            <DualProofPanel anchor={anchor} anchorId={anchorId} />
-            <TamperPanel entries={entries} onTamperedSeq={setTamperedSeq} />
-            <CheckpointHistoryPanel anchor={anchor} checkpoints={checkpoints} />
-          </div>
+          <motion.div
+            variants={fadeUp}
+            initial={prefersReduced ? "show" : "hidden"}
+            animate="show"
+            custom={1}
+          >
+            <Timeline
+              entries={entries}
+              checkpoints={checkpoints}
+              loading={entriesLoading}
+              liveTailEnabled={liveTailEnabled}
+              onToggleLiveTail={toggleLiveTail}
+              tamperedSeq={tamperedSeq}
+            />
+          </motion.div>
+          <motion.div
+            className="flex flex-col gap-6"
+            initial={prefersReduced ? "show" : "hidden"}
+            animate="show"
+            variants={{ hidden: {}, show: { transition: { staggerChildren: 0.07, delayChildren: 0.25 } } }}
+          >
+            {[
+              <VerifyPanel key="verify" entries={entries} anchor={anchor} />,
+              <ConfidenceDriftPanel key="drift" entries={entries} loading={entriesLoading} />,
+              <DualProofPanel key="dual" anchor={anchor} anchorId={anchorId} />,
+              <TamperPanel key="tamper" entries={entries} onTamperedSeq={setTamperedSeq} />,
+              <CheckpointHistoryPanel key="cp" anchor={anchor} checkpoints={checkpoints} />,
+            ].map((panel, i) => (
+              <motion.div
+                key={i}
+                variants={{ hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE_OUT } } }}
+              >
+                {panel}
+              </motion.div>
+            ))}
+          </motion.div>
         </div>
       </div>
     </div>
   );
 }
 
-function MiniTimelinePreview() {
+function MiniTimelinePreview({ prefersReduced }: { prefersReduced: boolean }) {
   const items = [
     { seq: 5321, kind: "decision", color: "#3b82f6", text: "Route call to fallback model" },
     { seq: 5322, kind: "action", color: "#10b981", text: "Executed API request" },
@@ -251,11 +309,17 @@ function MiniTimelinePreview() {
   ];
 
   return (
-    <div className="hidden lg:flex flex-col gap-1 w-72">
+    <motion.div
+      className="hidden lg:flex flex-col gap-1 w-72"
+      initial={prefersReduced ? "show" : "hidden"}
+      animate="show"
+      variants={{ hidden: {}, show: { transition: { staggerChildren: 0.1, delayChildren: 0.3 } } }}
+    >
       {items.map((item) => (
-        <div
+        <motion.div
           key={item.seq}
           className="bg-surface border border-white/[0.06] rounded-lg px-3 py-2.5 flex items-start gap-3"
+          variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: { duration: 0.35, ease: EASE_OUT } } }}
         >
           <div
             className="w-1 self-stretch rounded-full shrink-0 mt-0.5"
@@ -273,9 +337,9 @@ function MiniTimelinePreview() {
             </div>
             <p className="text-xs text-fg/60 truncate">{item.text}</p>
           </div>
-        </div>
+        </motion.div>
       ))}
-    </div>
+    </motion.div>
   );
 }
 

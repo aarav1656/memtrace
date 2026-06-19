@@ -13,6 +13,7 @@
   "dependencies": {
     "@memtrace/core": "workspace:*",
     "autoprefixer": "^10.5.0",
+    "framer-motion": "^12.40.0",
     "next": "^15.0.0",
     "postcss": "^8.5.15",
     "react": "^19.0.0",
