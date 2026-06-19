@@ -20,6 +20,15 @@ export const SUI_RPC = "https://fullnode.testnet.sui.io:443";
 
 export const WALRUS_AGGREGATOR = "https://aggregator.walrus-testnet.walrus.space";
 
+/** Walrus publisher: where the connected wallet writes its trace segment blob. */
+export const WALRUS_PUBLISHER = "https://publisher.walrus-testnet.walrus.space";
+
+/** Number of epochs to store a judge-published blob (long enough for judging). */
+export const WALRUS_EPOCHS = 15;
+
+/** Sui Clock shared object (always 0x6). */
+export const SUI_CLOCK = "0x6";
+
 /** Suiscan object URL */
 export function suiscanObjectUrl(id: string): string {
   return `https://suiscan.xyz/testnet/object/${id}`;

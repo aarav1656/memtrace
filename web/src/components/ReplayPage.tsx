@@ -161,6 +161,12 @@ export default function ReplayPage() {
           </div>
           <div className="flex items-center gap-4">
             <a
+              href="/create"
+              className="text-xs text-emerald-300 hover:text-emerald-200 transition-colors border border-emerald-500/30 rounded px-2.5 py-1 hover:border-emerald-400/50"
+            >
+              own a trace
+            </a>
+            <a
               href="/agents"
               className="text-xs text-muted hover:text-fg transition-colors border border-white/[0.08] rounded px-2.5 py-1 hover:border-white/[0.16]"
             >
