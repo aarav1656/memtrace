@@ -21,6 +21,12 @@ const ECapMismatch: u64 = 0;
 const ERewind: u64 = 1;
 /// root_hash is not exactly 32 bytes.
 const EBadHashLength: u64 = 2;
+/// At equal seq (to_seq == entry_count) the presented blob_id/root_hash differ
+/// from what is already committed. An equal-seq call may only be an idempotent
+/// retry of the exact same checkpoint; it may not substitute a different blob or
+/// root without advancing the counter. Advancing the counter (to_seq > entry_count)
+/// is the only way to point the anchor at new data.
+const EEqualSeqSubstitution: u64 = 3;
 
 // ---- objects ----
 
@@ -110,7 +116,13 @@ public fun create(
 ///   1. cap.anchor_id == anchor object id (ECapMismatch).
 ///   2. to_seq >= anchor.entry_count (ERewind - monotonic invariant).
 ///   3. root_hash length == 32 (EBadHashLength).
-/// Updates the anchor fields and emits a Checkpoint event.
+///   4. At equal seq (to_seq == entry_count, and the counter is already past
+///      genesis), the presented blob_id and root_hash must equal what is already
+///      committed (EEqualSeqSubstitution). This allows an idempotent retry of the
+///      exact same checkpoint (e.g. after a tx-submission timeout) while forbidding
+///      a TraceCap holder from re-pointing the anchor at an arbitrary blob/root
+///      without advancing the counter. New data must advance to_seq.
+/// Updates the anchor fields (only when advancing) and emits a Checkpoint event.
 public fun checkpoint(
     anchor: &mut TraceAnchor,
     cap: &TraceCap,
@@ -124,9 +136,18 @@ public fun checkpoint(
     assert!(to_seq >= anchor.entry_count, ERewind);
     assert!(root_hash.length() == 32, EBadHashLength);
 
-    anchor.entry_count = to_seq;
-    anchor.root_hash = root_hash;
-    anchor.latest_blob_id = blob_id;
+    if (to_seq == anchor.entry_count && anchor.entry_count > 0) {
+        // Idempotent-retry path: no advance. The supplied values must match the
+        // committed ones exactly, otherwise this is a blob/root substitution.
+        assert!(blob_id == anchor.latest_blob_id, EEqualSeqSubstitution);
+        assert!(root_hash == anchor.root_hash, EEqualSeqSubstitution);
+        // Do not mutate; re-emit the stored values so a retried tx still produces
+        // an event tail entry without changing what the anchor commits to.
+    } else {
+        anchor.entry_count = to_seq;
+        anchor.root_hash = root_hash;
+        anchor.latest_blob_id = blob_id;
+    };
 
     event::emit(Checkpoint {
         anchor_id: cap.anchor_id,

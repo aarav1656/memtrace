@@ -1,6 +1,24 @@
 {
   "network": "testnet",
-  "packageId": "0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b",
+  "packageId": "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7",
+  "packageLineage": {
+    "original": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647",
+    "v2": "0xb41d7db7cb71124b2172c77623b5ec7f36f184a17893ceef5cfe6a8b1543df73",
+    "v3": "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7",
+    "upgradeCap": "0xf95a4b5e698129c618702f16313ae15ff310452e80c35406f63a4038f7bf6986",
+    "note": "Sui upgrades preserve the original module address; emitted events keep the original type. Query events by original id, make new Move calls against v3. v3 adds the EEqualSeqSubstitution guard.",
+    "eventQueryId": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647"
+  },
+  "sealDemo": {
+    "note": "Live Seal-encrypted checkpoint verified over ciphertext without decryption.",
+    "anchorId": "0x57da117c511681249ad416e2a95ff8d7aa4f4693a67d588d75c972be956037fe",
+    "blobId": "DVFkoz7oNuspLMHR8Wz95j376o-RVm0YrJPv7mvakeM",
+    "checkpointTx": "3vohi96rswqTXijAptLxz4bQroZ6nodMJL1viNwAVz3n",
+    "rootHash": "d15701a2197331c587e1fc0abf2a3a9eb992a7ecb916d1ff3609d485e236fd29",
+    "ciphertextBytes": 1230,
+    "sealPackageId": "0xbfa29822eb736cae689f6fef6d22cf5f86c4503b0f2fe8653f0754c5ac439461",
+    "verifiedAt": "2026-06-19"
+  },
   "registryPackageId": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647",
   "registry": {
     "registryId": "0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef",
@@ -17,18 +35,19 @@
   "anchorId": "0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58",
   "capId": "0x917712e8c03a0fac37ed78a980506529024c2d39efc0b30359a84400d5603af4",
   "createDigest": "hjrcWo3BtoKhPiQBvPGZJwVHi3pWbJ27mXA1g6n6KpQ",
-  "checkpointDigest": "5TAGpDjpCGc3RsNfFUYxDbMTwX36GKGb3CG5jyyiz68A",
-  "walrusBlobId": "tZXVxMmz7HxVO0eY43sJ-YI8CW3IZZkFcpNKHOGHk8Q",
   "agentId": "leash-relay-testnet",
-  "checkpointEvent": {
-    "anchor_id": "0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58",
-    "blob_id": "tZXVxMmz7HxVO0eY43sJ-YI8CW3IZZkFcpNKHOGHk8Q",
-    "from_seq": 0,
-    "to_seq": 1,
-    "session": 0,
-    "ts": 1781075306461
-  },
   "deployedAt": "2026-06-10",
+  "genesis": {
+    "note": "Honest, fully verifiable genesis checkpoint. Every entry hash is a real blake2b-256 (64 hex) over canonical JSON; verifyChain passes and the on-chain root equals the blob root. Re-anchored 2026-06-19 to replace an earlier genesis record that pointed at a spike test fixture (spikes/walrus/test-trace.jsonl) whose hashes were placeholder values and did not match its on-chain to_seq.",
+    "anchorId": "0x26b33f0fc1337dac5919f3f9c47b3330c30a9fd4290da172063964462e751c54",
+    "blobId": "S9u7K9xPVf1hmzNZGaPNYTqWbpH0fWA1YKtGBdnC970",
+    "checkpointDigest": "G1W3jpDtcjjPwEUCHoxc7j39KUKBXELMCBy1pM9MniXG",
+    "fromSeq": 0,
+    "toSeq": 5,
+    "entries": 5,
+    "rootHash": "4c0b950e2e8510e11c5caabd1baa6bf08b0b485493fccf11271a3516e372ccde",
+    "anchoredAt": "2026-06-19"
+  },
   "artifactPipeline": {
     "runAt": "2026-06-12",
     "c1Anchor": "0x351b274a9984081aaf0f4c075fbfa44297c1bdcee6f46a56e22e43d0954fdc43",

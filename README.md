@@ -4,6 +4,13 @@
 
 > Your agent remembers every decision it ever made, proves its history was never rewritten, and survives death.
 
+## What's new (V3)
+
+- **Seal-encrypted checkpoint, verifiable over ciphertext**: `memtrace checkpoint --seal` encrypts the segment with Seal, publishes the ciphertext to Walrus, and anchors a blake2b root computed over the ciphertext bytes. `memtrace verify` then confirms the on-chain commitment matches the stored ciphertext WITHOUT decrypting (integrity without disclosure). Verified live on testnet (encrypted blob `DVFkoz7oNuspLMHR8Wz95j376o-RVm0YrJPv7mvakeM`, demo anchor `0x57da117c…`).
+- **Equal-seq blob-substitution guard** (`EEqualSeqSubstitution`): a TraceCap holder can no longer re-point the anchor at an arbitrary blob/root at the same seq without advancing the counter; equal-seq is now an idempotent retry only. Closed in the v3 package upgrade `0xf181d06a…` and proven on-chain (substitution aborts with code 3).
+- **Honest, fully verifiable genesis**: the genesis checkpoint now uses real blake2b-256 hashes that recompute and match the on-chain root (anchor `0x26b33f0f…`), replacing an earlier record that pointed at a placeholder test fixture.
+- **MemWal bridge wired (env-gated)**: each checkpoint can mirror into Walrus Memory via the real `@mysten-incubation/memwal` client when `MEMWAL_KEY` + `MEMWAL_ACCOUNT_ID` are set; otherwise it records a skip reason instead of being absent.
+
 ## What's new (V2)
 
 - **AgentRegistry on-chain shared object** (Sui ERC-8004 analog): Move package now exports an `AgentRegistry` that lets agents opt-in to on-chain discovery. SDK, CLI, and web UI all integrated. Registry object `0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef` deployed (commit 4c28119); registryPackageId `0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647` in deployment.json.
@@ -20,11 +27,15 @@ Built for Sui Overflow 2026, Walrus track. First production user: Leash, a cappe
 
 | What | Where |
 |------|-------|
-| Move package | `0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b` |
-| Demo trace anchor | `0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58` (800+ entries, 8+ sessions) |
+| Move package (latest, v3) | `0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7` |
+| Move package (original id, for event queries) | `0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647` |
+| Demo trace anchor | `0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58` (800+ entries, 18 sessions) |
+| Real genesis anchor | `0x26b33f0fc1337dac5919f3f9c47b3330c30a9fd4290da172063964462e751c54` (honest first checkpoint; every hash recomputes) |
 | Leash agent anchor | `0x378e5c489a1bd87a18b59472d1a400c589dae06b5f863a018579f65d4ab6cb5a` (live trading decisions) |
 | Latest trace blob | served by any Walrus aggregator, blob ID visible on the anchor object |
 | Web replay timeline | https://memtrace-sui.vercel.app (read-only, verifies the chain in your browser) |
+
+Package upgrade lineage: original `0xe5f1c042` -> v2 `0xb41d7db7` -> v3 `0xf181d06a`. Sui upgrades preserve the original module address, so emitted events keep the original type. Use the original id for event-type queries and the latest id for new Move calls.
 
 ## Verify a trace right now, zero setup
 
@@ -36,7 +47,7 @@ pnpm install --ignore-scripts && pnpm -r build
 
 node cli/dist/index.js verify \
   --anchor 0x493fd61378b0a0fd45bdbacaff5e08d7664467b82d65df2f6f6fe441f26b9b58 \
-  --package 0x8299d1d2860de44e3cf94397da2972ad511a9018e1a1efdcee5dc41e4e8f773b
+  --package 0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647
 ```
 
 This fetches the latest segment from Walrus, recomputes the blake2b-256 hash chain entry by entry, and compares the root against the on-chain anchor. Tamper with one byte anywhere in the history and it fails, naming the exact entry.
@@ -94,7 +105,7 @@ agent loop ──append()──> hash chain buffer ──checkpoint()──> Wal
 ```
 
 - **Entry**: `{seq, ts, session, kind, body, prev, hash}` where `hash = blake2b-256(canonical JSON without hash)` and `prev` chains to the previous entry. Genesis prev is 32 zero bytes.
-- **Checkpoint**: segment published to Walrus, then one Sui tx records `(blob_id, to_seq, root_hash)` on the anchor. The Move package rejects any rewind (`to_seq >= entry_count`).
+- **Checkpoint**: segment published to Walrus, then one Sui tx records `(blob_id, to_seq, root_hash)` on the anchor. The Move package rejects any rewind (`to_seq >= entry_count`) and, at equal seq, rejects any blob/root substitution (`EEqualSeqSubstitution`): an equal-seq call may only be an idempotent retry of the exact same checkpoint, never a swap to a different blob without advancing the counter.
 - **Resume**: read anchor, fetch blob, verify chain, restore the last `state` entry. Works from any machine; memory is not tied to the host that died.
 - **Crash mid-upload**: the anchor still points at the last successful checkpoint; the un-anchored tail sits in the spill file and is retried next cycle. Run `demo/kill-resume.sh --mid-checkpoint` to watch this happen live.
 

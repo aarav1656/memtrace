@@ -3,12 +3,23 @@
  * Read-only: no wallet, no signing. All data from public Sui RPC + Walrus aggregator.
  */
 
-// New package (registry republish 2026-06-16)
+// Live showcase anchor (24/7 feeder), used for the read-only replay timeline.
 export const ANCHOR_ID =
   "0x92ceabd4c0cdcaf00ab5da3357e79ef61cee2dd2880ea806be073c87f80afa19";
 
+// Original package id. Sui upgrades preserve the original module address, so
+// emitted events keep this type forever (`0xe5f1c042::trace::Checkpoint`).
+// ALL event-type queries (Checkpoint, AgentRegistered) MUST use this id, even
+// after upgrades, or they match zero events.
 export const PACKAGE_ID =
   "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647";
+
+// Latest published package (v3, 2026-06-19): adds the equal-seq blob-substitution
+// guard (EEqualSeqSubstitution). New Move calls (trace::create / checkpoint /
+// registry::register) target this id to run the newest on-chain code.
+// Upgrade lineage: original 0xe5f1c042 -> v2 0xb41d7db7 -> v3 (this).
+export const LATEST_PACKAGE_ID =
+  "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7";
 
 // AgentRegistry shared object (new package)
 export const REGISTRY_ID =

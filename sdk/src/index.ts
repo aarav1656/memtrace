@@ -11,12 +11,13 @@
  *   resumed.tail(n)  -> last n entries
  *   resumed.verify() -> recompute chain vs on-chain root, throws on mismatch
  *
- * MemWal bridge (remember/recall) is NOT included in this module.
- * Reason: the MemWal relayer at relayer.memwal.ai is mainnet-only (returns
- * network=mainnet in /config). The MemWal Move package is not deployed on Sui
- * testnet. Creating a MemWal account requires mainnet SUI gas. The P0 trace
- * layer (Walrus blobs + Sui testnet anchor) is fully independent of MemWal.
- * The MemWal bridge ships as P1 once the active address is funded on mainnet.
+ * MemWal bridge (remember/recall) ships as a real, env-gated integration here
+ * (see memwal.ts and MemWalBridge below). It uses the real @mysten-incubation/memwal
+ * server client. The bridge is ACTIVE when MEMWAL_KEY + MEMWAL_ACCOUNT_ID are set
+ * and the relayer is reachable; otherwise rememberCheckpoint() returns a "skipped"
+ * result with a reason (the public relayer reports network=mainnet, so a testnet
+ * account is not present). The same code path runs the moment a reachable account
+ * is configured - it is wired, not absent.
  * See KNOWN-RPC-ISSUES.md item 5, PRD section 13 Q1, and BUILD-PLAN Phase 5.
  */
 
@@ -28,7 +29,7 @@ import { readAnchor, submitStartSession, type AnchorConfig, type AnchorState } f
 import { type WalrusConfig } from "./walrus.js";
 import type { TraceEntry, EntryKind } from "./chain.js";
 
-export { verifyChain, verifyChainWithRoot, computeEntryHash, canonicalJson, buildEntry, GENESIS_PREV } from "./chain.js";
+export { verifyChain, verifyChainWithRoot, computeEntryHash, canonicalJson, buildEntry, GENESIS_PREV, blake2b256Hex, blake2b256HexFromBytes } from "./chain.js";
 export type { TraceEntry, EntryKind, VerifyResult } from "./chain.js";
 export { walrusPublish, walrusFetch, walrusFetchText } from "./walrus.js";
 export type { WalrusConfig } from "./walrus.js";
@@ -64,6 +65,16 @@ export type {
   EncryptedSegment,
   EncryptedSegmentMeta,
 } from "./seal.js";
+export {
+  MemWalBridge,
+  loadMemWalConfigFromEnv,
+  checkpointToMemoryText,
+} from "./memwal.js";
+export type {
+  MemWalBridgeConfig,
+  CheckpointMemory,
+  RememberCheckpointResult,
+} from "./memwal.js";
 
 export interface MemTraceOpenOptions {
   suiNetwork: "testnet" | "mainnet";

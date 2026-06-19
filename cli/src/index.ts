@@ -31,8 +31,14 @@ import {
   makeSuiClient,
   registerAnchor,
   queryRegisteredEvents,
+  blake2b256HexFromBytes,
+  createSealClient,
+  sealEncryptSegment,
+  serializeEncryptedSegment,
+  parseEncryptedSegmentBlob,
+  MemWalBridge,
 } from "@memtrace/core";
-import type { TraceEntry, EntryKind, WalrusConfig } from "@memtrace/core";
+import type { TraceEntry, EntryKind, WalrusConfig, SealConfig } from "@memtrace/core";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -540,6 +546,49 @@ program
       }
 
       const jsonlText = await walrusFetchText(walrusCfg, anchor.latestBlobId);
+
+      // Seal path: an encrypted segment is verified over its CIPHERTEXT bytes.
+      // The on-chain root_hash is blake2b-256 of the serialized ciphertext blob,
+      // so we recompute that hash and compare WITHOUT decrypting. This proves the
+      // anchor commits to exactly the stored ciphertext (integrity without
+      // disclosure) - no operator cooperation and no decryption key required.
+      const encryptedSeg = parseEncryptedSegmentBlob(jsonlText);
+      if (encryptedSeg) {
+        const computedRoot = blake2b256HexFromBytes(
+          new TextEncoder().encode(jsonlText)
+        );
+        const onChainRoot = anchor.rootHash;
+        const ok = computedRoot === onChainRoot;
+        const out = {
+          ok,
+          encrypted: true,
+          decrypted: false,
+          ciphertextBytes: encryptedSeg.ciphertext.length,
+          sealPackageId: encryptedSeg.meta.sealPackageId,
+          policyObjectId: encryptedSeg.meta.policyObjectId,
+          rootHash: computedRoot,
+          onChainRoot,
+          anchorEntryCount: anchor.entryCount,
+          blobId: anchor.latestBlobId,
+          anchorId,
+          ...(ok ? {} : { reason: `ciphertext root mismatch: on-chain=${onChainRoot}, computed=${computedRoot}` }),
+        };
+        if (jsonMode) {
+          jsonOut(out);
+        } else if (ok) {
+          console.log(`\x1b[32mOK\x1b[0m  Seal-encrypted segment verified over ciphertext (NOT decrypted)`);
+          console.log(`ciphertext: ${encryptedSeg.ciphertext.length} bytes`);
+          console.log(`root:  ${computedRoot}`);
+          console.log(`blob:  ${anchor.latestBlobId}`);
+        } else {
+          console.error(`\x1b[31mFAIL\x1b[0m ciphertext root mismatch`);
+          console.error(`  on-chain: ${onChainRoot}`);
+          console.error(`  computed: ${computedRoot}`);
+        }
+        if (!ok) process.exit(1);
+        return;
+      }
+
       const entries = parseJsonl(jsonlText);
 
       if (!jsonMode) {
@@ -791,6 +840,10 @@ program
   .description("Append JSONL entries from stdin, then checkpoint to Walrus + Sui")
   .option("--stdin", "Read JSONL entries from stdin")
   .option("--session <label>", "Session label for new entries", "cli-stdin")
+  .option(
+    "--seal",
+    "Seal-encrypt the segment before publishing to Walrus. The on-chain root_hash is computed over the ciphertext blob bytes, so verify succeeds over the ciphertext WITHOUT decryption (integrity without disclosure)."
+  )
   .action(async (opts) => {
     const globalOpts = program.opts();
     const jsonMode = Boolean(globalOpts.json);
@@ -869,18 +922,64 @@ program
 
       const fromSeq = entries[0].seq;
       const toSeq = entries[entries.length - 1].seq + 1;
-      const rootHash = entries[entries.length - 1].hash;
+
+      const plaintextJsonl =
+        entries.map((e) => JSON.stringify(e)).join("\n") + "\n";
+
+      // The blob bytes that get published to Walrus and over which the on-chain
+      // root_hash is computed. For --seal this is the serialized ciphertext; for
+      // the default path it is the plaintext JSONL (root = last entry hash, the
+      // existing per-entry chain semantics).
+      let blobText: string;
+      let rootHash: string;
+      let sealed = false;
+
+      if (opts.seal) {
+        const sealPackageId = process.env["SEAL_POLICY_PACKAGE_ID"];
+        const policyObjectId = process.env["SEAL_POLICY_OBJECT_ID"];
+        if (!sealPackageId || !policyObjectId) {
+          throw new Error(
+            "[checkpoint] --seal requires SEAL_POLICY_PACKAGE_ID and SEAL_POLICY_OBJECT_ID in env/.env"
+          );
+        }
+        const sealCfg: SealConfig = {
+          packageId: sealPackageId,
+          policyObjectId,
+          threshold: Number(process.env["SEAL_THRESHOLD"] ?? "1"),
+          network: cfg.network,
+        };
+        if (!jsonMode) {
+          console.log(`[checkpoint] appended ${entries.length} entries (seq ${fromSeq}..${entries[entries.length - 1].seq})`);
+          console.log("[checkpoint] Seal-encrypting segment...");
+        }
+        const sealClient = createSealClient(sealCfg);
+        const seg = await sealEncryptSegment(
+          sealClient,
+          sealCfg,
+          plaintextJsonl,
+          fromSeq
+        );
+        blobText = serializeEncryptedSegment(seg);
+        sealed = true;
+        // root_hash = blake2b-256 over the ciphertext blob bytes. The verifier
+        // recomputes this over the fetched blob and never has to decrypt.
+        rootHash = blake2b256HexFromBytes(new TextEncoder().encode(blobText));
+      } else {
+        blobText = plaintextJsonl;
+        rootHash = entries[entries.length - 1].hash;
+        if (!jsonMode) {
+          console.log(`[checkpoint] appended ${entries.length} entries (seq ${fromSeq}..${entries[entries.length - 1].seq})`);
+        }
+      }
 
       if (!jsonMode) {
-        console.log(`[checkpoint] appended ${entries.length} entries (seq ${fromSeq}..${entries[entries.length - 1].seq})`);
         console.log("[checkpoint] publishing to Walrus...");
       }
 
-      const jsonl = entries.map((e) => JSON.stringify(e)).join("\n") + "\n";
-      const blobId = await walrusPublish(walrusCfg, jsonl);
+      const blobId = await walrusPublish(walrusCfg, blobText);
 
       if (!jsonMode) {
-        console.log(`[checkpoint] blob published: ${blobId}`);
+        console.log(`[checkpoint] blob published: ${blobId}${sealed ? " (Seal-encrypted)" : ""}`);
         console.log("[checkpoint] anchoring on Sui...");
       }
 
@@ -893,6 +992,33 @@ program
       };
       const digest = await submitCheckpoint(anchorCfg, suiClient, blobId, fromSeq, toSeq, rootHash);
 
+      // Mirror the checkpoint into MemWal (Walrus Memory) when configured. This
+      // is gated on MEMWAL_KEY + MEMWAL_ACCOUNT_ID; with neither set it no-ops.
+      // When set but the relayer is unreachable it records a "skipped" reason
+      // rather than failing the checkpoint.
+      let memwal: unknown = undefined;
+      const bridge = MemWalBridge.fromEnv();
+      if (bridge) {
+        const res = await bridge.rememberCheckpoint({
+          anchorId,
+          blobId,
+          rootHash,
+          fromSeq,
+          toSeq,
+          session: anchor.sessionCount ?? 0,
+          agentId: cfg.agentId,
+        });
+        memwal = res;
+        if (!jsonMode) {
+          if (res.status === "remembered") {
+            console.log(`[checkpoint] MemWal remembered: job=${res.jobId} namespace=${res.namespace}`);
+          } else {
+            console.log(`[checkpoint] MemWal skipped: ${res.reason}`);
+          }
+        }
+        bridge.destroy();
+      }
+
       const out = {
         ok: true,
         appended: entries.length,
@@ -901,13 +1027,15 @@ program
         rootHash,
         blobId,
         digest,
+        sealed,
+        ...(memwal ? { memwal } : {}),
       };
 
       if (jsonMode) {
         jsonOut(out);
       } else {
         console.log(`[checkpoint] anchored: tx digest=${digest}`);
-        console.log(`[checkpoint] done: ${entries.length} entries, blob=${blobId}`);
+        console.log(`[checkpoint] done: ${entries.length} entries, blob=${blobId}${sealed ? " (Seal-encrypted)" : ""}`);
       }
     } catch (err) {
       console.error("[checkpoint] failed:", err);

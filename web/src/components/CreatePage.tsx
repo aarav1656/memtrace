@@ -17,7 +17,8 @@
  * Every signature is produced by the connected wallet via useSignAndExecuteTransaction.
  * No hardcoded key. No mock. Walrus + Sui calls hit real testnet endpoints.
  *
- * Move surfaces used (package 0xe5f1c042…, confirmed against move/sources):
+ * Move surfaces used (latest package 0xf181d06a…, lineage 0xe5f1c042 -> 0xb41d7db7 -> v3;
+ * confirmed against move/sources):
  *   trace::create(agent_id: String, clock: &Clock)
  *   trace::checkpoint(anchor, cap, blob_id: String, from_seq: u64, to_seq: u64,
  *                     root_hash: vector<u8>, clock: &Clock)
@@ -35,7 +36,7 @@ import { Transaction } from "@mysten/sui/transactions";
 import { buildEntry } from "@memtrace/core";
 import type { TraceEntry } from "@memtrace/core";
 import {
-  PACKAGE_ID,
+  LATEST_PACKAGE_ID,
   REGISTRY_ID,
   SUI_CLOCK,
   WALRUS_PUBLISHER,
@@ -148,7 +149,7 @@ export default function CreatePage() {
       // tx1: trace::create -> shares a TraceAnchor + transfers a TraceCap to the sender.
       const createTx = new Transaction();
       createTx.moveCall({
-        target: `${PACKAGE_ID}::trace::create`,
+        target: `${LATEST_PACKAGE_ID}::trace::create`,
         arguments: [createTx.pure.string(agentId), createTx.object(SUI_CLOCK)],
       });
       const createRes = await signAndExecute({ transaction: createTx });
@@ -167,7 +168,7 @@ export default function CreatePage() {
       // tx2: registry::register(registry, &anchor, &cap, clock) — opt-in discovery.
       const regTx = new Transaction();
       regTx.moveCall({
-        target: `${PACKAGE_ID}::registry::register`,
+        target: `${LATEST_PACKAGE_ID}::registry::register`,
         arguments: [
           regTx.object(REGISTRY_ID),
           regTx.object(anchorId),
@@ -234,7 +235,7 @@ export default function CreatePage() {
 
       const ckTx = new Transaction();
       ckTx.moveCall({
-        target: `${PACKAGE_ID}::trace::checkpoint`,
+        target: `${LATEST_PACKAGE_ID}::trace::checkpoint`,
         arguments: [
           ckTx.object(anchor.anchorId),
           ckTx.object(anchor.capId),

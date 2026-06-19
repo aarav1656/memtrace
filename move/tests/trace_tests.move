@@ -25,6 +25,17 @@ fun root_hash_1(): vector<u8> {
     v
 }
 
+/// A second valid 32-byte root hash, distinct from root_hash_1().
+fun root_hash_2(): vector<u8> {
+    let mut v: vector<u8> = vector[];
+    let mut i: u64 = 0;
+    while (i < 32) {
+        v.push_back((i as u8) + 100u8);
+        i = i + 1;
+    };
+    v
+}
+
 // ---- positive paths ----
 
 #[test]
@@ -108,7 +119,8 @@ fun test_checkpoint_allows_equal_seq_idempotent_retry() {
             std::string::utf8(b"blob-1"),
             0, 5, root_hash_1(), &clk,
         );
-        // Second call with same to_seq == 5 == entry_count: must not abort.
+        // Second call with same to_seq == 5 == entry_count AND identical
+        // blob/root: idempotent retry, must not abort, must not change state.
         trace::checkpoint(
             &mut anchor, &cap,
             std::string::utf8(b"blob-1"),
@@ -116,6 +128,86 @@ fun test_checkpoint_allows_equal_seq_idempotent_retry() {
         );
 
         assert!(trace::entry_count(&anchor) == 5, 0);
+        assert!(*trace::latest_blob_id(&anchor) == std::string::utf8(b"blob-1"), 1);
+        assert!(*trace::root_hash(&anchor) == root_hash_1(), 2);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// EEqualSeqSubstitution (code 3): at equal seq, a DIFFERENT blob_id is rejected.
+/// A TraceCap holder must not be able to re-point the anchor at an arbitrary blob
+/// without advancing the entry counter. This is the core "verify without operator
+/// cooperation" guarantee: the committed blob/root cannot be swapped silently.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::EEqualSeqSubstitution)]
+fun test_checkpoint_rejects_equal_seq_blob_substitution() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"agent-sub"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // Establish a checkpoint at seq 5 committing to blob-1.
+        trace::checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_1(), &clk,
+        );
+
+        // Attempt to substitute a DIFFERENT blob at the SAME seq 5: must abort
+        // with EEqualSeqSubstitution (no advance, different blob).
+        trace::checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-EVIL"),
+            0, 5, root_hash_1(), &clk,
+        );
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// EEqualSeqSubstitution (code 3): at equal seq, a DIFFERENT root_hash is rejected
+/// even when the blob_id is unchanged. Covers root-only tampering.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::EEqualSeqSubstitution)]
+fun test_checkpoint_rejects_equal_seq_root_substitution() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"agent-sub2"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        trace::checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_1(), &clk,
+        );
+
+        // Same blob, same seq, but a different root_hash: must abort.
+        trace::checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_2(), &clk,
+        );
 
         clock::destroy_for_testing(clk);
         ts::return_shared(anchor);

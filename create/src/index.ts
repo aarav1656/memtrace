@@ -466,28 +466,70 @@ function loadSigner(env: Record<string, string>): Ed25519Keypair {
   return Ed25519Keypair.fromSecretKey(keyBytes.slice(1));
 }
 
-// ─── agent simulation helpers ────────────────────────────────────────────────
+// ─── agent observe/decide (REAL data) ────────────────────────────────────────
+//
+// This starter agent watches a real market signal. observe() fetches the live
+// SUI/USD price from CoinGecko (no API key required); decide() runs a simple
+// momentum rule over a rolling price window. Replace these two functions with
+// your own data source and policy - the MemTrace wiring below is unchanged.
 
-// Simulated world state: the agent tracks a counter representing progress
 let agentStep = 0;
+const priceWindow: number[] = []; // rolling SUI/USD prices, most recent last
 
-function observe(): Record<string, unknown> {
+async function observe(): Promise<Record<string, unknown>> {
   agentStep++;
+  const url =
+    "https://api.coingecko.com/api/v3/simple/price?ids=sui&vs_currencies=usd&include_24hr_change=true";
+  const res = await fetch(url, { headers: { accept: "application/json" } });
+  if (!res.ok) {
+    throw new Error(\`[agent] CoinGecko HTTP \${res.status}\`);
+  }
+  const data = (await res.json()) as {
+    sui?: { usd?: number; usd_24h_change?: number };
+  };
+  const price = data.sui?.usd;
+  if (typeof price !== "number") {
+    throw new Error("[agent] CoinGecko response missing sui.usd");
+  }
+  priceWindow.push(price);
+  if (priceWindow.length > 20) priceWindow.shift();
   return {
     step: agentStep,
     ts: Date.now(),
-    env_temp_c: 20 + Math.round((Math.random() - 0.5) * 4 * 100) / 100,
-    task_queue_depth: Math.floor(Math.random() * 10),
+    source: "coingecko",
+    ticker: "SUI/USD",
+    price,
+    change24h: data.sui?.usd_24h_change ?? null,
+    window_size: priceWindow.length,
   };
 }
 
+function sma(values: number[], n: number): number {
+  if (values.length < n) return 0;
+  const w = values.slice(-n);
+  return w.reduce((a, b) => a + b, 0) / w.length;
+}
+
 function decide(obs: Record<string, unknown>): Record<string, unknown> {
-  const depth = obs["task_queue_depth"] as number;
+  const price = obs["price"] as number;
+  const fast = sma(priceWindow, 3);
+  const slow = sma(priceWindow, 10);
+  // Confidence scales with how far the windows have diverged (capped at 1).
+  const spread = slow > 0 ? Math.min(Math.abs(fast - slow) / slow, 1) : 0;
+  let action = "hold";
+  if (slow > 0 && fast > slow) action = "lean_long";
+  else if (slow > 0 && fast < slow) action = "lean_short";
   return {
     step: agentStep,
-    action: depth > 5 ? "scale_up" : "idle",
-    confidence: 0.85 + Math.random() * 0.1,
-    reason: depth > 5 ? "queue depth exceeds threshold" : "queue within normal bounds",
+    action,
+    price,
+    sma_fast: Number(fast.toFixed(6)),
+    sma_slow: Number(slow.toFixed(6)),
+    confidence: Number((0.5 + spread / 2).toFixed(4)),
+    reason:
+      slow === 0
+        ? "warming up price window"
+        : \`fast SMA \${fast > slow ? "above" : "below"} slow SMA\`,
   };
 }
 
@@ -546,18 +588,27 @@ async function main(): Promise<void> {
     });
   });
 
-  // Agent loop: observe -> decide -> trace, every 5 seconds.
-  const loopIntervalMs = 5_000;
-  const loop = setInterval(() => {
+  // Agent loop: observe -> decide -> trace. CoinGecko's free tier is rate
+  // limited, so poll every 15s. A fetch failure is logged as an error entry and
+  // the loop continues (no silent catch).
+  const loopIntervalMs = 15_000;
+  const loop = setInterval(async () => {
     if (shuttingDown) return;
+    try {
+      const obs = await observe();
+      trace.append({ kind: "observation", body: obs });
+      console.log(\`[agent] step \${agentStep} observation: \${obs["ticker"]}=\${obs["price"]}\`);
 
-    const obs = observe();
-    trace.append({ kind: "observation", body: obs });
-    console.log(\`[agent] step \${agentStep} observation appended\`);
-
-    const dec = decide(obs);
-    trace.append({ kind: "decision", body: dec });
-    console.log(\`[agent] step \${agentStep} decision: \${dec["action"]}\`);
+      const dec = decide(obs);
+      trace.append({ kind: "decision", body: dec });
+      console.log(\`[agent] step \${agentStep} decision: \${dec["action"]} (conf \${dec["confidence"]})\`);
+    } catch (err) {
+      console.error("[agent] observe/decide failed:", err);
+      trace.append({
+        kind: "error",
+        body: { step: agentStep, message: String(err) },
+      });
+    }
   }, loopIntervalMs);
 
   // Keep the process alive (setInterval already does this, but be explicit).
