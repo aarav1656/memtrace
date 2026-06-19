@@ -167,6 +167,12 @@ export default function ReplayPage() {
               own a trace
             </a>
             <a
+              href="/recall"
+              className="text-xs text-muted hover:text-fg transition-colors border border-white/[0.08] rounded px-2.5 py-1 hover:border-white/[0.16]"
+            >
+              recall memory
+            </a>
+            <a
               href="/agents"
               className="text-xs text-muted hover:text-fg transition-colors border border-white/[0.08] rounded px-2.5 py-1 hover:border-white/[0.16]"
             >

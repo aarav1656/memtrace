@@ -66,6 +66,29 @@ export type {
   EncryptedSegmentMeta,
 } from "./seal.js";
 export {
+  localEmbed,
+  embedTexts,
+  loadEmbedConfig,
+  isCloudEmbed,
+  embedBackend,
+  cosineSimilarity,
+  entryToText,
+  computeAnchorTrust,
+  gatherMemoryCandidates,
+  blendScore,
+  recallFromCandidates,
+  recallFromChain,
+} from "./recall.js";
+export type {
+  EmbedConfig,
+  EmbedBackend,
+  MemoryCandidate,
+  AnchorTrust,
+  GatherOptions,
+  RecallResult,
+  RecallOptions,
+} from "./recall.js";
+export {
   MemWalBridge,
   loadMemWalConfigFromEnv,
   checkpointToMemoryText,

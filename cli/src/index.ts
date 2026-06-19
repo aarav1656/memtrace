@@ -37,6 +37,8 @@ import {
   serializeEncryptedSegment,
   parseEncryptedSegmentBlob,
   MemWalBridge,
+  recallFromChain,
+  loadEmbedConfig,
 } from "@memtrace/core";
 import type { TraceEntry, EntryKind, WalrusConfig, SealConfig } from "@memtrace/core";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
@@ -1044,28 +1046,131 @@ program
   });
 
 // ──────────────────────────────────────────────────────────────────────────────
-// recall (only wired if sdk/src/memwal.ts exists)
+// recall <query>: semantic memory recall over verified MemTrace memory.
+//
+// Embeds the query and every candidate trace entry (cloud embeddings when
+// MEMTRACE_EMBED_API_KEY / OPENROUTER_API_KEY is set, else a deterministic
+// local embedding), ranks by cosine similarity blended with the producing
+// agent's on-chain reputation, and returns the top-k. Each candidate segment is
+// chain-verified and root-checked against its on-chain Checkpoint before its
+// entries are eligible; unverified memory is refused unless --include-unverified.
 // ──────────────────────────────────────────────────────────────────────────────
 
-// memwal.ts does not exist yet (P1, requires mainnet SUI funding).
-// Per PRD and CLAUDE.md, only wire recall if sdk/src/memwal.ts exists.
-// Check at startup rather than build time so the CLI still compiles.
-const memwalPath = join(
-  new URL(import.meta.url).pathname,
-  "../../../sdk/src/memwal.ts"
-);
-if (existsSync(memwalPath)) {
-  program
-    .command("recall <query>")
-    .description("MemWal semantic search within the agent namespace")
-    .action(async (query: string) => {
-      const globalOpts = program.opts();
-      const jsonMode = Boolean(globalOpts.json);
-      console.error("[recall] MemWal bridge not yet implemented (P1, requires mainnet SUI)");
-      if (jsonMode) jsonOut({ ok: false, reason: "MemWal bridge not yet implemented" });
+program
+  .command("recall <query>")
+  .description(
+    "Semantic recall over verified agent memory: top-k past memories by meaning, " +
+    "reputation-weighted, anchor + verification checked."
+  )
+  .option("--top <n>", "Number of results to return", "5")
+  .option("--trust-weight <w>", "Reputation weight 0-1 (0=pure semantic)", "0.35")
+  .option("--kind <kinds>", "Comma-separated entry kinds to restrict to (e.g. decision,state)")
+  .option("--anchors <ids>", "Comma-separated source anchor IDs (skip discovery)")
+  .option("--max-anchors <n>", "Max source anchors to scan in discovery", "12")
+  .option("--include-unverified", "Include memories whose segment did not verify (default: refuse)")
+  .action(async (query: string, opts) => {
+    const globalOpts = program.opts();
+    const jsonMode = Boolean(globalOpts.json);
+    try {
+      const cfg = readConfigReadOnly({
+        configPath: globalOpts.config,
+        anchorFlag: globalOpts.anchor,
+        packageFlag: globalOpts.package,
+      });
+      const suiClient = makeSuiClient(cfg.network);
+      const walrusCfg: WalrusConfig = {
+        publisherUrl: cfg.publisherUrl,
+        aggregatorUrl: cfg.aggregatorUrl,
+        epochs: cfg.epochs,
+      };
+
+      const topK = Math.max(1, parseInt(String(opts.top), 10) || 5);
+      const trustWeight = Math.max(0, Math.min(1, parseFloat(String(opts.trustWeight)) || 0.35));
+      const kinds = opts.kind
+        ? String(opts.kind).split(",").map((k: string) => k.trim()).filter(Boolean)
+        : undefined;
+      const anchorIds = opts.anchors
+        ? String(opts.anchors).split(",").map((a: string) => a.trim()).filter(Boolean)
+        : undefined;
+      const maxAnchors = Math.max(1, parseInt(String(opts.maxAnchors), 10) || 12);
+      const requireVerified = !opts.includeUnverified;
+
+      const embed = loadEmbedConfig();
+      // Sui upgrades preserve the original module address, so emitted events keep
+      // the ORIGINAL package type forever. All event-type queries (Checkpoint)
+      // must use the original id or they match zero events. Prefer the explicit
+      // original env var, else the resolved packageId (which is the original in
+      // the default .memtrace.json), and only fall back away from a v2/v3 id.
+      const eventPackageId =
+        process.env["MEMTRACE_PACKAGE_ID_ORIGINAL"] ?? cfg.packageId;
+      const { results, candidateCount, backend } = await recallFromChain(
+        suiClient,
+        walrusCfg,
+        eventPackageId,
+        query,
+        {
+          topK,
+          trustWeight,
+          requireVerified,
+          kinds,
+          embed,
+          gather: { maxAnchors, anchorIds },
+        }
+      );
+
+      if (jsonMode) {
+        jsonOut({
+          query,
+          backend,
+          candidateCount,
+          trustWeight,
+          requireVerified,
+          results: results.map((r) => ({
+            seq: r.entry.seq,
+            session: r.entry.session,
+            kind: r.entry.kind,
+            text: r.text,
+            similarity: Math.round(r.similarity * 1000) / 1000,
+            trustScore: r.trustScore,
+            score: Math.round(r.score * 1000) / 1000,
+            sourceAnchorId: r.sourceAnchorId,
+            sourceAgentId: r.sourceAgentId,
+            blobId: r.blobId,
+            verified: r.verified,
+            verifyReason: r.verifyReason ?? null,
+          })),
+        });
+        return;
+      }
+
+      console.log(`\nrecall "${query}"`);
+      console.log(
+        `embeddings=${backend}  candidates=${candidateCount}  trustWeight=${trustWeight}  ` +
+        `${requireVerified ? "verified-only" : "incl. unverified"}\n`
+      );
+      if (results.length === 0) {
+        console.log("(no relevant verified memories found)");
+        return;
+      }
+      results.forEach((r, i) => {
+        const color = kindColor(r.entry.kind);
+        const v = r.verified ? "\x1b[32mverified\x1b[0m" : "\x1b[31mUNVERIFIED\x1b[0m";
+        console.log(
+          `${i + 1}. ${color}[${r.entry.kind}]${RESET} seq=${r.entry.seq} ${r.entry.session}  ` +
+          `score=${r.score.toFixed(3)} (sim=${r.similarity.toFixed(3)} trust=${r.trustScore}/100)  ${v}`
+        );
+        console.log(`   ${r.text.slice(0, 140)}`);
+        console.log(
+          `   agent="${r.sourceAgentId}" anchor=${r.sourceAnchorId.slice(0, 18)}... blob=${r.blobId.slice(0, 16)}...`
+        );
+        if (!r.verified && r.verifyReason) console.log(`   verify: ${r.verifyReason}`);
+        console.log("");
+      });
+    } catch (err) {
+      console.error("[recall] failed:", err instanceof Error ? err.message : err);
       process.exit(1);
-    });
-}
+    }
+  });
 
 // ──────────────────────────────────────────────────────────────────────────────
 // diff: compare two sessions of the same trace (PRD 4.4)

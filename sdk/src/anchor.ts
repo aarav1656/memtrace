@@ -235,20 +235,25 @@ export async function submitStartSession(
 
 /**
  * Query Checkpoint events for a given anchor ID.
- * Returns events sorted by ts ascending.
+ *
+ * Queries in DESCENDING order (newest first). The package has many thousands of
+ * Checkpoint events from long-running feeders; a recently-created anchor's event
+ * is among the newest, so an ascending+limited scan would never reach it. We
+ * over-fetch (limit) newest-first, filter to this anchor, then return ascending
+ * by ts so callers see a chronological segment list.
  */
 export async function queryCheckpointEvents(
   client: SuiClient,
   packageId: string,
   anchorId: string,
-  limit = 50
+  limit = 200
 ): Promise<CheckpointEvent[]> {
   const events = await client.queryEvents({
     query: {
       MoveEventType: `${packageId}::trace::Checkpoint`,
     },
     limit,
-    order: "ascending",
+    order: "descending",
   });
 
   const result: CheckpointEvent[] = [];
@@ -276,6 +281,8 @@ export async function queryCheckpointEvents(
       ts: Number(fields["ts"]),
     });
   }
+  // Return chronological (ascending) regardless of the descending RPC scan.
+  result.sort((a, b) => a.ts - b.ts || a.fromSeq - b.fromSeq);
   return result;
 }
 

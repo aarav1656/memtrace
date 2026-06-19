@@ -4,6 +4,13 @@
 
 > Your agent remembers every decision it ever made, proves its history was never rewritten, and survives death.
 
+## What's new (V4)
+
+- **Semantic memory recall**: `memtrace recall "<query>"` makes the memory useful, not just tamper-evident. It embeds the query and every candidate trace entry, ranks by cosine similarity, and returns the top-k most relevant PAST memories across sessions and across agents, each with its on-chain anchor and verification status. Embeddings use a real OpenAI-compatible provider when `MEMTRACE_EMBED_API_KEY` (or `OPENROUTER_API_KEY`) is set, and a deterministic local embedding otherwise, so recall runs with zero setup and no keys. Verified live against the 24/7 showcase anchor (447 verified candidates, top hits are the volatility-driven band decisions).
+- **Reputation-weighted memory trust**: recall blends semantic similarity with the producing agent's on-chain reputation (the same recomputable score the AgentRegistry leaderboard uses). Among equally-relevant memories, a higher-reputation source ranks first; the trust score is shown on every result. Tunable via `--trust-weight`.
+- **Cross-agent federation, verified before consumption**: an agent can recall and build on another agent's memory only after independently re-verifying it. The demo (`scripts/federation-demo.mjs`) runs end to end on real Walrus and Sui: agent A writes memory, agent B recalls A's relevant memory by meaning, B re-fetches A's blob and confirms the recomputed root equals A's on-chain Checkpoint root (and proves it refuses a tampered copy), then B extends with a new memory that cites A's verified memory. Real digests recorded in `deployment.federation.json`.
+- **Recall in the browser**: the web app has a Recall search box that runs the same semantic, reputation-weighted, verification-checked recall over the live trace data, entirely client-side.
+
 ## What's new (V3)
 
 - **Seal-encrypted checkpoint, verifiable over ciphertext**: `memtrace checkpoint --seal` encrypts the segment with Seal, publishes the ciphertext to Walrus, and anchors a blake2b root computed over the ciphertext bytes. `memtrace verify` then confirms the on-chain commitment matches the stored ciphertext WITHOUT decrypting (integrity without disclosure). Verified live on testnet (encrypted blob `DVFkoz7oNuspLMHR8Wz95j376o-RVm0YrJPv7mvakeM`, demo anchor `0x57da117c…`).
@@ -85,6 +92,7 @@ memtrace verify                         # recompute chain vs on-chain root, exit
 memtrace resume                         # latest checkpoint state as JSON
 memtrace replay --speed 10x             # terminal playback
 memtrace diff s-3 s-4                   # first divergent entry between two sessions
+memtrace recall "why widen the alert band?"   # top-k relevant past memories, reputation-weighted, verified
 echo '{"kind":"decision","body":{...}}' | memtrace checkpoint --stdin
 ```
 
@@ -135,7 +143,7 @@ const out = await model.generate(messages);   // observation + decision entries 
 
 ## Non-goals
 
-- Not a vector database. Semantic recall delegates to MemWal (integration lands when the MemWal mainnet account is funded; the trace layer is independent of it).
+- Not a managed vector database. Semantic recall runs over the verified trace data itself (no separate store): it embeds candidate entries on the fly and ranks them by similarity blended with on-chain reputation. The optional MemWal bridge mirrors checkpoints into Walrus Memory when a MemWal account is configured; the recall feature is independent of it and needs no external service.
 - Not an agent framework. MemTrace instruments agents you build with anything.
 - Not a decision-quality oracle. See trust model.
 

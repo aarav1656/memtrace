@@ -1,0 +1,40 @@
+{
+  "runAt": "2026-06-19T13:10:00.530Z",
+  "network": "testnet",
+  "producer": {
+    "agentId": "federation-producer-A",
+    "anchorId": "0x5ae717bb03ac1fa1cee889792d6fef9d472f7c057f067b2f8e1083fba81698a2",
+    "capId": "0x6a8a557adab033317d4363081ed1d77f39132d983721b9d54273bf129739802a",
+    "createDigest": "L62uQVeNCpRFrFmwgMaCUpsbxXTHC271rD3xVXNY71c",
+    "blobId": "j7V43qoScAIYgCAyNRSrtxLnbDQN59X2sib3mnipoPQ",
+    "rootHash": "9ce302543b366b710a690e7d9c07fc3307be0b1be408551f163fc61b24a667f0",
+    "checkpointDigest": "AWjs2ieE2DubExVoZQAiSQq3WpN1hX1aKgztf5df4Nic",
+    "trustScore": 21
+  },
+  "consumer": {
+    "agentId": "federation-consumer-B",
+    "anchorId": "0xba3adc47e9798779b49b056b343d0cdd9dd2ea0386c910c1f55c44f7be866667",
+    "capId": "0x550a87c329dba932a7da7daf85095bf20e1e2576964596f51dfd8bbcfb1b79b7",
+    "createDigest": "8cjudSqBFkQSx1EVPV6RrHUzkwZZBNjKEGJtCuxNYEYG",
+    "blobId": "V_8nQJNglkxTXddAwonY9B17L0NtK-0keH5HyecPawQ",
+    "rootHash": "8edf104ab8b2099a13d4e25967312328dc0a09e3ce29410460cb44474ede79d3",
+    "checkpointDigest": "WytiRcVtB6Dxp3BqM4uuYXwu6oSJ5WJRmaG3wzxFBF5",
+    "builtOnSeq": 1,
+    "builtOnBlob": "j7V43qoScAIYgCAyNRSrtxLnbDQN59X2sib3mnipoPQ"
+  },
+  "recall": {
+    "query": "how should I set the alert band when market volatility is elevated?",
+    "backend": "local-deterministic",
+    "candidateCount": 3,
+    "topSimilarity": 0.41121296783519884,
+    "topTrustScore": 21,
+    "verified": true
+  },
+  "verification": {
+    "chainOk": true,
+    "onChainRoot": "9ce302543b366b710a690e7d9c07fc3307be0b1be408551f163fc61b24a667f0",
+    "computedRoot": "9ce302543b366b710a690e7d9c07fc3307be0b1be408551f163fc61b24a667f0",
+    "rootMatches": true,
+    "tamperRejected": true
+  }
+}
