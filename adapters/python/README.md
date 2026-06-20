@@ -11,12 +11,12 @@ agent ecosystem along without a rewrite or a JS runtime.
 ## Install
 
 ```bash
-pip install memtrace-sui                 # stdlib-only core, zero dependencies
-pip install "memtrace-sui[langchain]"    # adds the LangChain callback integration
+pip install -e .                         # stdlib-only core, zero dependencies
+pip install -e ".[langchain]"            # adds the LangChain callback integration
 ```
 
-The distribution name is `memtrace-sui` (the bare `memtrace` name on PyPI belongs to an
-unrelated Valgrind tool). The import name stays `memtrace`:
+Install from source for now (PyPI publish pending). The distribution name will be `memtrace-sui`
+(the bare `memtrace` name on PyPI belongs to an unrelated Valgrind tool). The import name is `memtrace`:
 
 ```python
 from memtrace import TraceSession            # import name is `memtrace`
