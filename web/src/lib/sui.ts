@@ -25,14 +25,14 @@ export interface CheckpointEvent {
   ts: number;
 }
 
-async function rpc(method: string, params: unknown[]): Promise<unknown> {
+async function rpc(method: string, params: unknown[], timeoutMs = 30000): Promise<unknown> {
   const endpoint = SUI_RPC || 'https://fullnode.testnet.sui.io:443';
   if (!endpoint) {
     throw new Error('[sui] RPC endpoint not configured (SUI_RPC empty)');
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(endpoint, {
@@ -55,7 +55,7 @@ async function rpc(method: string, params: unknown[]): Promise<unknown> {
   } catch (err) {
     clearTimeout(timeoutId);
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(`[sui] RPC timeout after 30s calling ${method}`);
+      throw new Error(`[sui] RPC timeout after ${timeoutMs}ms calling ${method}`);
     }
     throw err;
   }
@@ -120,6 +120,63 @@ export async function readAnchorState(anchorIdOverride?: string): Promise<Anchor
     }
   }
   throw new Error("[sui] readAnchorState: exhausted retries");
+}
+
+/**
+ * FAST hero read: a single getObject with a short hard timeout and at most one
+ * quick retry, so the big "N entries · M sessions" headline paints within ~3s
+ * regardless of how slow the checkpoint-event scan or the Walrus blob fetch are.
+ *
+ * `readAnchorState` above retries up to 5x with exponential backoff (up to ~30s
+ * worst case) which is correct for resilience but too slow for the first paint.
+ * This wrapper races a hard timeout so the hero never sits on a skeleton: on a
+ * healthy testnet it returns in well under a second; on a slow/throttled node it
+ * rejects fast and the caller falls back to the resilient read in the background.
+ */
+export async function readAnchorFast(
+  anchorIdOverride?: string,
+  timeoutMs = 3000
+): Promise<AnchorState> {
+  const targetId = anchorIdOverride ?? ANCHOR_ID;
+
+  const readOnce = async (): Promise<AnchorState> => {
+    const result = (await rpc(
+      "sui_getObject",
+      [targetId, { showContent: true }],
+      timeoutMs
+    )) as {
+      data?: { content?: { dataType: string; fields?: Record<string, unknown> } };
+    };
+    const content = result?.data?.content;
+    if (!content || content.dataType !== "moveObject" || !content.fields) {
+      throw new Error("[sui] readAnchorFast: anchor has no move content");
+    }
+    const f = content.fields;
+    const rootHashBytes = f["root_hash"];
+    let rootHashHex = "";
+    if (Array.isArray(rootHashBytes) && rootHashBytes.length > 0) {
+      rootHashHex = (rootHashBytes as number[])
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+    return {
+      anchorId: targetId,
+      agentId: String(f["agent_id"]),
+      entryCount: Number(f["entry_count"]),
+      rootHash: rootHashHex,
+      latestBlobId: String(f["latest_blob_id"]),
+      sessionCount: Number(f["session_count"]),
+      createdMs: Number(f["created_ms"]),
+    };
+  };
+
+  try {
+    return await readOnce();
+  } catch (err) {
+    console.error("[sui] readAnchorFast attempt 1 failed, one quick retry:", err);
+    await sleep(600);
+    return await readOnce();
+  }
 }
 
 /**

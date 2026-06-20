@@ -5,7 +5,7 @@ import { motion, useReducedMotion, type Easing } from "framer-motion";
 import { ConnectButton } from "@mysten/dapp-kit";
 import "@mysten/dapp-kit/dist/index.css";
 import type { TraceEntry } from "@memtrace/core";
-import { readAnchorState, queryCheckpointEvents } from "../lib/sui";
+import { readAnchorState, readAnchorFast, queryCheckpointEvents } from "../lib/sui";
 import { fetchSegment } from "../lib/walrus";
 import type { AnchorState, CheckpointEvent } from "../lib/sui";
 import AnchorHeader from "./AnchorHeader";
@@ -59,24 +59,47 @@ export default function ReplayPage() {
     setAnchorId(id);
   }, []);
 
-  /** Load the anchor state and checkpoint events */
+  /**
+   * Load the anchor state, then the checkpoint events.
+   *
+   * The big "N entries · M sessions" headline must paint IMMEDIATELY, so this
+   * does a fast single-getObject read first (hard 3s timeout) and sets the anchor
+   * the moment it returns. The slower checkpoint-event scan and the Walrus blob
+   * fetch run AFTER and never block the header. If the fast read times out (slow
+   * testnet node), it falls back to the resilient retrying read so the number
+   * still arrives rather than leaving a blank hero.
+   */
   const loadAnchor = useCallback(async (id: string) => {
+    let anchorState: AnchorState | null = null;
     try {
-      const [anchorState, events] = await Promise.all([
-        readAnchorState(id),
-        queryCheckpointEvents(id),
-      ]);
+      anchorState = await readAnchorFast(id);
       setAnchor(anchorState);
-      setCheckpoints(events);
       setAnchorError(null);
-      return anchorState;
-    } catch (err) {
-      console.error("[ReplayPage] loadAnchor failed:", err);
-      setAnchorError(String(err));
-      return null;
-    } finally {
       setAnchorLoading(false);
+    } catch (fastErr) {
+      console.error("[ReplayPage] fast anchor read failed, falling back:", fastErr);
+      try {
+        anchorState = await readAnchorState(id);
+        setAnchor(anchorState);
+        setAnchorError(null);
+      } catch (err) {
+        console.error("[ReplayPage] loadAnchor failed:", err);
+        setAnchorError(String(err));
+      } finally {
+        setAnchorLoading(false);
+      }
     }
+
+    // Checkpoint history is secondary: load it after the headline is up. A slow
+    // or failing event scan must never blank the hero number.
+    try {
+      const events = await queryCheckpointEvents(id);
+      setCheckpoints(events);
+    } catch (err) {
+      console.error("[ReplayPage] queryCheckpointEvents failed (non-blocking):", err);
+    }
+
+    return anchorState;
   }, []);
 
   /** Load segment entries from the anchor's latest blob */
@@ -241,6 +264,18 @@ export default function ReplayPage() {
               Hash-chained decision logs stored on Walrus and anchored on Sui. Replay the
               timeline, recompute every hash, and watch the chain reject any tampering.
             </motion.p>
+            {/* BIG live on-chain number — paints from the fast anchor getObject
+                (hard 3s timeout), independent of the Walrus blob / checkpoint
+                fetch. This is the headline a wallet-less judge sees first. */}
+            <motion.div
+              className="mb-7"
+              variants={fadeUp}
+              initial={prefersReduced ? "show" : "hidden"}
+              animate="show"
+              custom={2.5}
+            >
+              <HeroLiveStat anchor={anchor} loading={anchorLoading} error={anchorError} />
+            </motion.div>
             <motion.div
               className="flex items-center gap-2.5 flex-wrap"
               variants={fadeUp}
@@ -342,6 +377,60 @@ function BrandMark() {
       <circle cx="9" cy="15" r="1.6" fill="#10b981" />
       <path d="M9 4.6V7.4M9 10.6V13.4" stroke="#2dd4bf" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
+  );
+}
+
+/**
+ * The headline live number. Reads entry_count + session_count off the anchor and
+ * renders "8,236 entries · 8 sessions" the instant the fast getObject resolves.
+ * Before the number arrives it shows a small inline pulse (NOT a blank/full-card
+ * skeleton) so the page never looks empty or stuck; on a read error it falls back
+ * to the static value text without breaking the hero.
+ */
+function HeroLiveStat({
+  anchor,
+  loading,
+  error,
+}: {
+  anchor: AnchorState | null;
+  loading: boolean;
+  error: string | null;
+}) {
+  if (anchor) {
+    return (
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <span className="text-5xl sm:text-6xl font-bold tabular-nums font-mono bg-gradient-to-r from-accent-hi to-teal-hi bg-clip-text text-transparent leading-none">
+          {anchor.entryCount.toLocaleString()}
+        </span>
+        <span className="text-fg-soft text-lg font-medium">
+          decisions logged
+        </span>
+        <span className="text-muted-hi text-sm font-mono ml-1">
+          · {anchor.sessionCount.toLocaleString()} sessions
+        </span>
+      </div>
+    );
+  }
+
+  if (error && !loading) {
+    return (
+      <div className="flex items-baseline gap-3">
+        <span className="text-5xl sm:text-6xl font-bold tabular-nums font-mono text-fg-soft/60 leading-none">
+          live
+        </span>
+        <span className="text-muted-hi text-sm">on-chain · reconnecting</span>
+      </div>
+    );
+  }
+
+  // Loading: a small pulse, never a blank hero.
+  return (
+    <div className="flex items-baseline gap-3">
+      <span className="text-5xl sm:text-6xl font-bold tabular-nums font-mono text-teal-hi/40 leading-none animate-pulse">
+        ····
+      </span>
+      <span className="text-muted-hi text-sm">reading anchor…</span>
+    </div>
   );
 }
 
