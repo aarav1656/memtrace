@@ -130,9 +130,9 @@ export default function TamperPanel({ entries, onTamperedSeq }: Props) {
 
   if (!canUse) {
     return (
-      <div className="bg-surface border border-white/[0.06] rounded-xl p-6">
+      <div className="glass rounded-2xl p-6">
         <PanelHeader />
-        <p className="text-muted text-xs mt-3">
+        <p className="text-muted-hi text-xs mt-3">
           Load entries first to try the tamper test.
         </p>
       </div>
@@ -141,12 +141,12 @@ export default function TamperPanel({ entries, onTamperedSeq }: Props) {
 
   return (
     <div
-      className={`bg-surface border rounded-xl p-6 transition-colors duration-300 ${
+      className={`glass rounded-2xl p-6 transition-colors duration-300 ${
         state.mode === "fail"
-          ? "border-danger/30"
+          ? "!border-danger/40"
           : state.mode === "pass"
-          ? "border-success/30"
-          : "border-white/[0.06]"
+          ? "!border-success/40"
+          : ""
       }`}
     >
       <div className="flex items-start justify-between mb-4">

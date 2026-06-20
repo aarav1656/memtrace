@@ -48,7 +48,7 @@ function Stat({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs uppercase tracking-widest text-muted font-medium">
+      <span className="text-xs uppercase tracking-widest text-muted-hi font-medium">
         {label}
       </span>
       <div className="text-fg">{value}</div>
@@ -109,7 +109,7 @@ function AnimatedCount({ value }: { value: number }) {
 export default function AnchorHeader({ anchor, loading, error }: Props) {
   if (error) {
     return (
-      <div className="bg-surface border border-white/[0.06] rounded-xl p-6">
+      <div className="glass rounded-2xl p-6">
         <p className="text-danger text-sm font-mono">[AnchorHeader] {error}</p>
       </div>
     );
@@ -117,13 +117,13 @@ export default function AnchorHeader({ anchor, loading, error }: Props) {
 
   if (loading || !anchor) {
     return (
-      <div className="bg-surface border border-white/[0.06] rounded-xl p-6 animate-pulse">
-        <div className="h-5 w-48 bg-white/[0.06] rounded mb-5" />
+      <div className="glass rounded-2xl p-7 animate-pulse">
+        <div className="h-5 w-48 bg-white/[0.07] rounded mb-6" />
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-6">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="flex flex-col gap-2">
-              <div className="h-3 w-20 bg-white/[0.04] rounded" />
-              <div className="h-6 w-24 bg-white/[0.06] rounded" />
+              <div className="h-3 w-20 bg-white/[0.05] rounded" />
+              <div className="h-6 w-24 bg-white/[0.07] rounded" />
             </div>
           ))}
         </div>
@@ -136,18 +136,18 @@ export default function AnchorHeader({ anchor, loading, error }: Props) {
     : "none";
 
   return (
-    <div className="bg-surface border border-white/[0.06] rounded-xl p-6">
-      <div className="flex items-center justify-between mb-6">
+    <div className="gradient-border glass rounded-2xl p-7">
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <ShieldIcon />
           <h2 className="text-fg font-semibold text-base">
             {anchor.agentId}
           </h2>
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium bg-accent/10 text-accent-hi border border-accent/20 px-2 py-0.5 rounded-full">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-accent/15 text-accent-hi border border-teal/30 px-2.5 py-0.5 rounded-full">
             <span className="w-1.5 h-1.5 rounded-full bg-accent-hi animate-pulse shrink-0" />
             LIVE
           </span>
-          <span className="text-xs text-muted font-mono bg-white/[0.04] border border-white/[0.06] px-2 py-0.5 rounded">
+          <span className="text-xs text-muted-hi font-mono bg-white/[0.05] border border-white/[0.08] px-2 py-0.5 rounded">
             testnet
           </span>
         </div>

@@ -77,7 +77,7 @@ export default function VerifyPanel({ entries, anchor }: Props) {
   const canVerify = entries.length > 0 && anchor !== null;
 
   return (
-    <div className="bg-surface border border-white/[0.06] rounded-xl p-6 hover:bg-white/[0.02] hover:border-white/[0.1] hover:-translate-y-[2px] transition-all duration-150">
+    <div className="glass glass-hover rounded-2xl p-6">
       <div className="flex items-center justify-between mb-5">
         <div>
           <h3 className="text-fg font-semibold text-sm">Chain Integrity</h3>

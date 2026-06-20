@@ -151,91 +151,107 @@ export default function ReplayPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-bg">
+    <div className="min-h-screen">
       {/* Nav */}
-      <nav className="border-b border-white/[0.05] bg-bg/80 backdrop-blur-sm sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="text-fg font-semibold tracking-tight">MemTrace</span>
-            <span className="text-muted text-xs font-mono hidden sm:block">forensic timeline</span>
-          </div>
-          <div className="flex items-center gap-4">
+      <nav className="border-b border-white/[0.06] bg-bg/70 backdrop-blur-xl sticky top-0 z-20">
+        <div className="max-w-7xl mx-auto px-6 lg:px-8 h-16 flex items-center justify-between">
+          <a href="/" className="flex items-center gap-3 group">
+            <span className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-accent/30 to-teal/10 border border-teal/30 shadow-glow">
+              <BrandMark />
+            </span>
+            <span className="flex flex-col leading-none">
+              <span className="text-fg font-semibold tracking-tight text-[15px]">MemTrace</span>
+              <span className="text-teal/70 text-[10px] font-mono tracking-wide hidden sm:block">memory timeline</span>
+            </span>
+          </a>
+          <div className="flex items-center gap-2.5">
             <a
               href="/create"
-              className="text-xs text-emerald-300 hover:text-emerald-200 transition-colors border border-emerald-500/30 rounded px-2.5 py-1 hover:border-emerald-400/50"
+              className="text-xs font-medium text-accent-hi hover:text-bg transition-colors border border-teal/30 rounded-lg px-3 py-1.5 hover:bg-accent-hi hover:border-accent-hi"
             >
               own a trace
             </a>
             <a
               href="/recall"
-              className="text-xs text-muted hover:text-fg transition-colors border border-white/[0.08] rounded px-2.5 py-1 hover:border-white/[0.16]"
+              className="text-xs text-muted-hi hover:text-fg transition-colors border border-white/[0.09] rounded-lg px-3 py-1.5 hover:border-white/[0.2] hidden sm:block"
             >
-              recall memory
+              recall
             </a>
             <a
               href="/agents"
-              className="text-xs text-muted hover:text-fg transition-colors border border-white/[0.08] rounded px-2.5 py-1 hover:border-white/[0.16]"
+              className="text-xs text-muted-hi hover:text-fg transition-colors border border-white/[0.09] rounded-lg px-3 py-1.5 hover:border-white/[0.2] hidden sm:block"
             >
-              all agents
+              agents
             </a>
             <a
               href={suiscanObjectUrl(anchorId)}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs text-muted hover:text-fg transition-colors font-mono"
+              className="text-xs text-muted hover:text-teal-hi transition-colors font-mono hidden md:flex items-center gap-1.5 border border-white/[0.06] rounded-lg px-2.5 py-1.5"
             >
-              {anchorId.slice(0, 8)}…{anchorId.slice(-6)}
+              <span className="w-1.5 h-1.5 rounded-full bg-accent-hi shrink-0" />
+              {anchorId.slice(0, 6)}…{anchorId.slice(-4)}
             </a>
           </div>
         </div>
       </nav>
 
       {/* Hero */}
-      <section className="max-w-7xl mx-auto px-6 lg:px-8 pt-16 pb-12">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-12 items-center">
+      <section className="max-w-7xl mx-auto px-6 lg:px-8 pt-20 pb-14">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-12 lg:gap-16 items-center">
           <div>
-            <motion.h1
-              className="text-3xl lg:text-4xl font-semibold text-fg leading-snug tracking-tight mb-4"
+            <motion.div
+              className="inline-flex items-center gap-2 mb-6 px-3 py-1.5 rounded-full text-xs font-medium glass text-teal-hi"
               variants={fadeUp}
               initial={prefersReduced ? "show" : "hidden"}
               animate="show"
               custom={0}
             >
-              Forensic memory for autonomous agents
-            </motion.h1>
-            <motion.p
-              className="text-muted text-base leading-relaxed max-w-prose mb-6"
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="pulse-ring" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-accent-hi" />
+              </span>
+              Live testnet feed · streaming 24/7
+            </motion.div>
+            <motion.h1
+              className="text-4xl sm:text-5xl lg:text-[3.4rem] font-semibold text-fg leading-[1.05] tracking-tight mb-5 max-w-2xl"
               variants={fadeUp}
               initial={prefersReduced ? "show" : "hidden"}
               animate="show"
               custom={1}
             >
-              Hash-chained decision logs anchored on Sui. Every entry verified, nothing erased.
-            </motion.p>
-            <motion.div
-              className="flex items-center gap-3 flex-wrap"
+              Every decision an agent makes,{" "}
+              <span className="bg-gradient-to-r from-accent-hi to-teal-hi bg-clip-text text-transparent">
+                remembered and provable
+              </span>
+              .
+            </motion.h1>
+            <motion.p
+              className="text-fg-soft text-base sm:text-lg leading-relaxed max-w-xl mb-7"
               variants={fadeUp}
               initial={prefersReduced ? "show" : "hidden"}
               animate="show"
               custom={2}
             >
-              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-accent/10 text-accent-hi border border-accent/20">
-                <span className="w-1.5 h-1.5 rounded-full bg-accent-hi animate-pulse shrink-0" />
-                Live 24/7
-              </span>
-              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-white/[0.04] text-fg/70 border border-white/[0.08]">
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
-                  <path d="M6 1L7.5 4.5H11L8.25 6.75L9.25 10.5L6 8.5L2.75 10.5L3.75 6.75L1 4.5H4.5L6 1Z" fill="currentColor" opacity="0.8"/>
-                </svg>
-                On-chain anchored
-              </span>
-              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-white/[0.04] text-fg/70 border border-white/[0.08]">
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
-                  <rect x="1" y="3" width="10" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.2" fill="none"/>
-                  <path d="M4 3V2.5C4 1.67 4.67 1 5.5 1H6.5C7.33 1 8 1.67 8 2.5V3" stroke="currentColor" strokeWidth="1.2" fill="none"/>
-                </svg>
-                blake2b-256
-              </span>
+              Hash-chained decision logs stored on Walrus and anchored on Sui. Replay the
+              timeline, recompute every hash, and watch the chain reject any tampering.
+            </motion.p>
+            <motion.div
+              className="flex items-center gap-2.5 flex-wrap"
+              variants={fadeUp}
+              initial={prefersReduced ? "show" : "hidden"}
+              animate="show"
+              custom={3}
+            >
+              <HeroPill>
+                <StarIcon /> Anchored on Sui
+              </HeroPill>
+              <HeroPill>
+                <BlobIcon /> Stored on Walrus
+              </HeroPill>
+              <HeroPill>
+                <LockIcon /> blake2b-256 chain
+              </HeroPill>
             </motion.div>
           </div>
 
@@ -262,7 +278,7 @@ export default function ReplayPage() {
 
         {/* Entries error */}
         {entriesError && (
-          <div className="my-6 p-4 bg-danger/5 border border-danger/20 rounded-xl">
+          <div className="my-6 p-4 bg-danger/[0.08] border border-danger/25 rounded-xl">
             <p className="text-danger text-sm font-mono">
               [entries] {entriesError}
             </p>
@@ -313,44 +329,100 @@ export default function ReplayPage() {
   );
 }
 
+function BrandMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
+      <circle cx="9" cy="3" r="1.6" fill="#34e3b0" />
+      <circle cx="9" cy="9" r="1.6" fill="#2dd4bf" />
+      <circle cx="9" cy="15" r="1.6" fill="#10b981" />
+      <path d="M9 4.6V7.4M9 10.6V13.4" stroke="#2dd4bf" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function HeroPill({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium glass text-fg-soft">
+      {children}
+    </span>
+  );
+}
+
+function StarIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 12 12" fill="none" className="shrink-0 text-teal-hi">
+      <path d="M6 1L7.5 4.5H11L8.25 6.75L9.25 10.5L6 8.5L2.75 10.5L3.75 6.75L1 4.5H4.5L6 1Z" fill="currentColor" opacity="0.85" />
+    </svg>
+  );
+}
+
+function BlobIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 12 12" fill="none" className="shrink-0 text-teal-hi">
+      <ellipse cx="6" cy="3" rx="4" ry="1.8" stroke="currentColor" strokeWidth="1.1" fill="none" />
+      <path d="M2 3v6c0 1 1.8 1.8 4 1.8s4-.8 4-1.8V3" stroke="currentColor" strokeWidth="1.1" fill="none" />
+    </svg>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 12 12" fill="none" className="shrink-0 text-teal-hi">
+      <rect x="1.5" y="5" width="9" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.1" fill="none" />
+      <path d="M4 5V3.5C4 2.4 4.9 1.5 6 1.5S8 2.4 8 3.5V5" stroke="currentColor" strokeWidth="1.1" fill="none" />
+    </svg>
+  );
+}
+
 function MiniTimelinePreview({ prefersReduced }: { prefersReduced: boolean }) {
   const items = [
-    { seq: 5321, kind: "decision", color: "#3b82f6", text: "Route call to fallback model" },
-    { seq: 5322, kind: "action", color: "#10b981", text: "Executed API request" },
-    { seq: 5323, kind: "observation", color: "#8b5cf6", text: "Received 200 OK response" },
+    { seq: 5321, kind: "decision", color: "#5b9bff", text: "Route call to fallback model" },
+    { seq: 5322, kind: "action", color: "#34e3b0", text: "Executed API request" },
+    { seq: 5323, kind: "observation", color: "#a78bfa", text: "Received 200 OK response" },
   ];
 
   return (
     <motion.div
-      className="hidden lg:flex flex-col gap-1 w-72"
+      className="hidden lg:block w-80 glass rounded-2xl p-5"
       initial={prefersReduced ? "show" : "hidden"}
       animate="show"
-      variants={{ hidden: {}, show: { transition: { staggerChildren: 0.1, delayChildren: 0.3 } } }}
+      variants={{ hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE_OUT, delayChildren: 0.3, staggerChildren: 0.1 } } }}
     >
-      {items.map((item) => (
-        <motion.div
-          key={item.seq}
-          className="bg-surface border border-white/[0.06] rounded-lg px-3 py-2.5 flex items-start gap-3"
-          variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: { duration: 0.35, ease: EASE_OUT } } }}
-        >
-          <div
-            className="w-1 self-stretch rounded-full shrink-0 mt-0.5"
-            style={{ backgroundColor: item.color + "88" }}
-          />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 mb-0.5">
+      <div className="flex items-center justify-between mb-4">
+        <span className="text-xs font-mono uppercase tracking-widest text-muted-hi">trace head</span>
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-accent-hi">
+          <span className="w-1.5 h-1.5 rounded-full bg-accent-hi animate-pulse" />
+          live
+        </span>
+      </div>
+      <div className="relative pl-6">
+        {/* Flowing spine */}
+        <div className="absolute left-[7px] top-1 bottom-1 w-px timeline-spine" aria-hidden />
+        <div className="flex flex-col gap-3">
+          {items.map((item) => (
+            <motion.div
+              key={item.seq}
+              className="relative"
+              variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: { duration: 0.35, ease: EASE_OUT } } }}
+            >
               <span
-                className="text-[10px] font-mono font-medium px-1.5 py-px rounded"
-                style={{ color: item.color, backgroundColor: item.color + "18" }}
-              >
-                {item.kind}
-              </span>
-              <span className="text-[10px] font-mono text-muted/50 tabular-nums">#{item.seq}</span>
-            </div>
-            <p className="text-xs text-fg/60 truncate">{item.text}</p>
-          </div>
-        </motion.div>
-      ))}
+                className="absolute -left-[22px] top-1.5 w-3 h-3 rounded-full border-2 border-bg"
+                style={{ backgroundColor: item.color }}
+              />
+              <div className="flex items-center gap-2 mb-0.5">
+                <span
+                  className="text-[10px] font-mono font-medium px-1.5 py-px rounded"
+                  style={{ color: item.color, backgroundColor: item.color + "22" }}
+                >
+                  {item.kind}
+                </span>
+                <span className="text-[10px] font-mono text-muted tabular-nums">#{item.seq}</span>
+              </div>
+              <p className="text-[13px] text-fg-soft leading-snug">{item.text}</p>
+            </motion.div>
+          ))}
+        </div>
+      </div>
     </motion.div>
   );
 }
@@ -365,10 +437,10 @@ function CheckpointHistoryPanel({
   if (!anchor) return null;
 
   return (
-    <div className="bg-surface border border-white/[0.06] rounded-xl p-6 hover:bg-white/[0.02] hover:border-white/[0.1] hover:-translate-y-[2px] transition-all duration-150">
+    <div className="glass glass-hover rounded-2xl p-6">
       <h3 className="text-fg font-semibold text-sm mb-4">Checkpoint History</h3>
       {checkpoints.length === 0 ? (
-        <p className="text-muted text-xs">No checkpoints anchored yet for this trace.</p>
+        <p className="text-muted-hi text-xs">No checkpoints anchored yet for this trace.</p>
       ) : (
         <div className="flex flex-col gap-2">
           {checkpoints
@@ -377,11 +449,11 @@ function CheckpointHistoryPanel({
             .map((cp, i) => (
               <div
                 key={i}
-                className="flex items-center justify-between py-1.5 border-b border-white/[0.04] last:border-0"
+                className="flex items-center justify-between py-1.5 border-b border-white/[0.05] last:border-0"
               >
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-mono text-fg/70 tabular-nums">
-                    seq {cp.fromSeq} <span className="text-muted/40">&#8594;</span> {cp.toSeq}
+                  <span className="text-xs font-mono text-fg-soft tabular-nums">
+                    seq {cp.fromSeq} <span className="text-teal/50">&#8594;</span> {cp.toSeq}
                   </span>
                   <span className="text-xs text-muted font-mono">
                     session {cp.session}
@@ -393,7 +465,7 @@ function CheckpointHistoryPanel({
               </div>
             ))}
           {checkpoints.length > 8 && (
-            <p className="text-muted text-xs pt-1">
+            <p className="text-muted-hi text-xs pt-1">
               +{checkpoints.length - 8} earlier checkpoints
             </p>
           )}

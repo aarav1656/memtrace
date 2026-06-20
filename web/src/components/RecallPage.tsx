@@ -185,9 +185,9 @@ export default function RecallPage() {
   );
 
   return (
-    <div className="min-h-screen bg-bg">
+    <div className="min-h-screen">
       {/* Nav */}
-      <nav className="border-b border-white/[0.05] bg-bg/80 backdrop-blur-sm sticky top-0 z-10">
+      <nav className="border-b border-white/[0.06] bg-bg/70 backdrop-blur-xl sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-6 lg:px-8 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <span className="text-fg font-semibold tracking-tight">MemTrace</span>

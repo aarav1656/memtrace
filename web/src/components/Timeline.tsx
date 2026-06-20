@@ -125,16 +125,19 @@ export default function Timeline({
   const kindCounts = countByKind(entries);
 
   return (
-    <div className="bg-surface border border-white/[0.06] rounded-xl overflow-hidden">
+    <div className="glass rounded-2xl overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.06]">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.07]">
         <div className="flex items-center gap-4">
-          <h3 className="text-fg font-semibold text-sm">Forensic Timeline</h3>
+          <h3 className="text-fg font-semibold text-sm flex items-center gap-2.5">
+            <span className="w-1 h-4 rounded-full bg-gradient-to-b from-accent-hi to-teal" />
+            Memory Timeline
+          </h3>
           {loading && (
-            <span className="text-xs text-muted animate-pulse">loading…</span>
+            <span className="text-xs text-muted-hi animate-pulse">loading…</span>
           )}
           {!loading && entries.length > 0 && (
-            <span className="text-xs text-muted tabular-nums font-mono">
+            <span className="text-xs text-muted-hi tabular-nums font-mono">
               {entries.length.toLocaleString()} entries
               {filteredEntries.length !== entries.length && (
                 <span className="text-accent-hi"> ({filteredEntries.length.toLocaleString()} shown)</span>
@@ -270,12 +273,18 @@ export default function Timeline({
         </div>
       </div>
 
-      {/* Entry list */}
+      {/* Entry list with flowing timeline spine */}
       <div
         ref={listRef}
-        className="overflow-y-auto"
+        className="overflow-y-auto relative"
         style={{ maxHeight: "520px" }}
       >
+        {visibleEntries.length > 0 && (
+          <div
+            className="pointer-events-none absolute left-[10px] top-0 bottom-0 w-px timeline-spine z-0"
+            aria-hidden
+          />
+        )}
         {loading && visibleEntries.length === 0 && (
           <div className="flex flex-col gap-2 p-6">
             {Array.from({ length: 8 }).map((_, i) => (
@@ -289,7 +298,7 @@ export default function Timeline({
 
         {!loading && visibleEntries.length === 0 && filteredEntries.length === 0 && entries.length > 0 && (
           <div className="p-12 text-center">
-            <p className="text-muted text-sm">
+            <p className="text-fg-soft text-sm">
               No {kindFilter.size > 0 ? Array.from(kindFilter).join(", ") : ""} entries in this view.
             </p>
             <button onClick={clearFilters} className="text-xs text-accent-hi mt-2 hover:text-fg transition-colors">
@@ -299,10 +308,15 @@ export default function Timeline({
         )}
 
         {!loading && visibleEntries.length === 0 && entries.length === 0 && (
-          <div className="p-12 text-center">
-            <p className="text-muted text-sm">
-              The trace is quiet. Waiting for the agent to speak.
-            </p>
+          <div className="p-16 text-center">
+            <div className="inline-flex flex-col items-center gap-3">
+              <div className="relative flex h-10 w-10 items-center justify-center rounded-full glass">
+                <span className="w-2 h-2 rounded-full bg-accent-hi animate-pulse" />
+              </div>
+              <p className="text-fg-soft text-sm max-w-xs">
+                The trace is quiet. Waiting for the agent to speak its next decision.
+              </p>
+            </div>
           </div>
         )}
 

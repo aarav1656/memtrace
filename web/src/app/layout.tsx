@@ -17,8 +17,8 @@ const spaceMono = Space_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MemTrace",
-  description: "Verifiable agent memory timeline for AI agents, powered by Walrus and Sui",
+  title: "MemTrace · Verifiable agent memory",
+  description: "Hash-chained agent decision logs anchored on Sui, stored on Walrus. A tamper-evident memory timeline you can replay and verify.",
 };
 
 export default function RootLayout({
@@ -29,6 +29,8 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${spaceGrotesk.variable} ${spaceMono.variable}`}>
       <body className="bg-bg text-fg font-sans antialiased">
+        <div className="aurora-bg" aria-hidden />
+        <div className="grid-overlay" aria-hidden />
         <Providers>{children}</Providers>
       </body>
     </html>

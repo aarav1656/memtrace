@@ -282,7 +282,7 @@ export default function ConfidenceDriftPanel({ entries, loading }: Props) {
 
   if (loading && pts.length === 0) {
     return (
-      <div className="bg-surface border border-white/[0.06] rounded-xl p-6 animate-pulse">
+      <div className="glass rounded-2xl p-6 animate-pulse">
         <div className="h-4 w-40 bg-white/[0.06] rounded mb-3" />
         <div className="h-12 w-full bg-white/[0.04] rounded mb-2" />
         <div className="h-4 w-full bg-white/[0.03] rounded" />
@@ -303,7 +303,7 @@ export default function ConfidenceDriftPanel({ entries, loading }: Props) {
   const low = pts.filter((p) => p.confidence < 0.4).length;
 
   return (
-    <div className="bg-surface border border-white/[0.06] rounded-xl p-6">
+    <div className="glass glass-hover rounded-2xl p-6">
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <div>

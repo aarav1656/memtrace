@@ -204,7 +204,7 @@ export default function DualProofPanel({ anchor, anchorId }: Props) {
   const bothReady = memtraceCount !== null && leashCount !== null;
 
   return (
-    <div className="bg-surface border border-white/[0.06] rounded-xl p-6">
+    <div className="glass glass-hover rounded-2xl p-6">
       {/* Header */}
       <div className="flex items-start justify-between mb-5">
         <div>
