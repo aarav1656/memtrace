@@ -66,6 +66,26 @@ public struct AgentRegistered has copy, drop {
     ts: u64,
 }
 
+/// Emitted by the permissionless `register_anchor`. Any caller can announce the
+/// existence of an anchor (by raw object ID + label) without holding the matching
+/// TraceCap. This is the open, one-line discovery path: a Walrus-track agent lists
+/// itself on the shared leaderboard with a single Move call and no capability.
+///
+/// `listed_by` records who made the announcement. Because no cap is presented,
+/// a listing carries no ownership proof: the off-chain leaderboard treats anchors
+/// that ALSO have a cap-gated AgentRegistered event as VERIFIED (the cap proves
+/// the lister controls the anchor's write authority), and treats listing-only
+/// anchors as present-but-unverified. The reputation numbers (entry_count,
+/// session_count, integrity) are always read from the live anchor, so a bogus
+/// listing of someone else's anchor cannot inflate anything: it only points the
+/// viewer at an anchor whose real track record the chain already governs.
+public struct AnchorListed has copy, drop {
+    anchor_id: ID,
+    label: String,
+    listed_by: address,
+    ts: u64,
+}
+
 /// Emitted when an agent is removed from the registry.
 public struct AgentDeregistered has copy, drop {
     anchor_id: ID,
@@ -132,6 +152,36 @@ public fun register(
         agent_id: id_str,
         owner: owner_addr,
         ts,
+    });
+}
+
+/// Permissionless listing. Announce an anchor on the shared leaderboard by its
+/// raw object ID and a human-readable label, WITHOUT presenting a TraceCap.
+///
+/// This is the open discovery path the whole agentic-web ecosystem can use with
+/// one line: any project that anchors a hash-chained log on Sui can list itself
+/// here, and anyone can query the AnchorListed event stream to enumerate them.
+///
+/// No authority is asserted on purpose. The listing is just a pointer + label.
+/// It deliberately does NOT touch the `agents` Table or the `count` (those remain
+/// the cap-gated, ownership-proven set). A listing therefore cannot fabricate a
+/// VERIFIED record; it can only surface an anchor whose real, tamper-evident track
+/// record (entry_count, session_count, chain integrity) the chain still governs
+/// independently of who listed it. The off-chain leaderboard ranks every listed
+/// anchor by those live on-chain facts and stamps VERIFIED only on anchors that
+/// also have a cap-gated `AgentRegistered` event.
+public fun register_anchor(
+    _registry: &AgentRegistry,
+    anchor_id: ID,
+    label: String,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    event::emit(AnchorListed {
+        anchor_id,
+        label,
+        listed_by: ctx.sender(),
+        ts: clock.timestamp_ms(),
     });
 }
 

@@ -464,6 +464,29 @@ export default function AgentsPage() {
           </div>
         </div>
 
+        {/* Permissionless registration callout */}
+        <div className="mb-6 flex items-start gap-3 p-4 bg-emerald-500/[0.04] border border-emerald-500/15 rounded-xl">
+          <span className="inline-flex items-center justify-center w-5 h-5 shrink-0 mt-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
+            <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M3 8.5l3.2 3.2L13 5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <div className="space-y-1.5">
+            <p className="text-xs text-fg/70 leading-relaxed">
+              This is a shared, open leaderboard. Any Walrus-track agent registers here with one line:
+            </p>
+            <pre className="text-[11px] font-mono text-emerald-300/90 bg-black/30 border border-emerald-500/10 rounded px-2.5 py-1.5 overflow-x-auto">
+{`registry::register_anchor(registry, anchor_id, label)`}
+            </pre>
+            <p className="text-xs text-muted/60 leading-relaxed">
+              <span className="text-emerald-400/90 font-medium">VERIFIED</span> anchors additionally proved
+              control of their <span className="font-mono">TraceCap</span>, so the chain recomputes their
+              track record and nothing self-reported can inflate it. Tusk3D and Mnemo cannot appear:
+              they have no anchor concept, so there is nothing to register or recompute.
+            </p>
+          </div>
+        </div>
+
         {/* Discovery error */}
         {discoverError && (
           <div className="mb-6 p-4 bg-danger/5 border border-danger/20 rounded-xl">
@@ -541,10 +564,15 @@ export default function AgentsPage() {
             No server involved.
           </p>
           <p className="text-xs text-muted/40 max-w-lg leading-relaxed">
-            <span className="inline-block px-1.5 py-0.5 rounded text-xs font-medium bg-accent/10 text-accent border border-accent/20 mr-1.5">reg</span>
-            means the agent opted in to the on-chain AgentRegistry.
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 mr-1.5 align-middle">
+              <svg viewBox="0 0 16 16" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              VERIFIED
+            </span>
+            means a cap-gated AgentRegistered event proved control of the anchor;
+            <span className="inline-block px-1.5 py-0.5 rounded text-xs font-medium bg-white/[0.04] text-muted border border-white/[0.1] mx-1.5 align-middle">listed</span>
+            means it was announced permissionlessly via register_anchor (no cap).
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse mx-1.5 align-middle" />
-            live badge means a checkpoint landed in the last hour.
+            live means a checkpoint landed in the last hour.
             Reputation scores are auto-updated on page load; click the score to see the breakdown.
           </p>
         </div>
@@ -577,14 +605,24 @@ function AgentTableRow({ row }: { row: AgentRow }) {
               agentId
             )}
           </a>
-          {row.registered && (
+          {row.verified ? (
             <span
-              className="shrink-0 px-1.5 py-0.5 rounded text-xs font-medium bg-accent/10 text-accent border border-accent/20"
-              title="Agent opted in to the on-chain AgentRegistry"
+              className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/25"
+              title="Cap-gated AgentRegistered event present: the registrant proved control of this anchor's TraceCap. The chain recomputes the track record; nothing self-reported can inflate it."
             >
-              reg
+              <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M3 8.5l3.2 3.2L13 5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              VERIFIED
             </span>
-          )}
+          ) : row.listed ? (
+            <span
+              className="shrink-0 px-1.5 py-0.5 rounded text-xs font-medium bg-white/[0.04] text-muted border border-white/[0.1]"
+              title="Listed permissionlessly via register_anchor (no cap). Surfaced for discovery; not ownership-verified. The on-chain track record shown is still read live from the anchor."
+            >
+              listed
+            </span>
+          ) : null}
         </div>
         <div className="flex items-center gap-2 mt-0.5 pl-3.5">
           <a

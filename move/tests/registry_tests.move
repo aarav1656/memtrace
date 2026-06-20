@@ -349,3 +349,87 @@ fun test_deregister_rejects_unregistered_anchor() {
     };
     ts::end(sc);
 }
+
+// ---- permissionless register_anchor ----
+
+/// register_anchor is permissionless: BOB lists ALICE's anchor with no cap and
+/// no ownership proof. It must succeed, emit exactly one AnchorListed event, and
+/// NOT touch the cap-gated `agents` Table or `count` (listing != verified record).
+#[test]
+fun test_register_anchor_is_permissionless_and_event_only() {
+    let mut sc = ts::begin(ALICE);
+    {
+        registry::init_for_testing(ts::ctx(&mut sc));
+    };
+    // ALICE owns the anchor + cap.
+    create_anchor(&mut sc, ALICE, b"alice-agent");
+
+    // BOB lists ALICE's anchor by raw ID + label, holding no cap at all.
+    ts::next_tx(&mut sc, BOB);
+    let aid;
+    {
+        let reg    = ts::take_shared<AgentRegistry>(&sc);
+        let anchor = ts::take_shared<TraceAnchor>(&sc);
+        let clk    = clock::create_for_testing(ts::ctx(&mut sc));
+        aid = trace::anchor_id(&anchor);
+
+        registry::register_anchor(
+            &reg,
+            aid,
+            std::string::utf8(b"sui-market-watch"),
+            &clk,
+            ts::ctx(&mut sc),
+        );
+
+        // The cap-gated set is untouched: listing is event-only.
+        assert!(registry::count(&reg) == 0, 0);
+        assert!(!registry::is_registered(&reg, aid), 1);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(reg);
+        ts::return_shared(anchor);
+    };
+
+    // Exactly one AnchorListed event was emitted in BOB's tx.
+    let effects = ts::next_tx(&mut sc, BOB);
+    assert!(ts::num_user_events(&effects) == 1, 2);
+
+    ts::end(sc);
+}
+
+/// A permissionless listing never grants VERIFIED status: the cap-gated `register`
+/// is what populates the `agents` Table. Listing then cap-registering the same
+/// anchor leaves count == 1 (the verified record), proving the two paths are
+/// independent and the listing did not double-count.
+#[test]
+fun test_listing_then_cap_register_keeps_single_verified_record() {
+    let mut sc = ts::begin(ALICE);
+    {
+        registry::init_for_testing(ts::ctx(&mut sc));
+    };
+    create_anchor(&mut sc, ALICE, b"verified-agent");
+
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut reg = ts::take_shared<AgentRegistry>(&sc);
+        let anchor  = ts::take_shared<TraceAnchor>(&sc);
+        let cap     = ts::take_from_sender<TraceCap>(&sc);
+        let clk     = clock::create_for_testing(ts::ctx(&mut sc));
+        let aid     = trace::anchor_id(&anchor);
+
+        // Permissionless listing first.
+        registry::register_anchor(&reg, aid, std::string::utf8(b"label"), &clk, ts::ctx(&mut sc));
+        assert!(registry::count(&reg) == 0, 0);
+
+        // Cap-gated verified registration second.
+        registry::register(&mut reg, &anchor, &cap, &clk, ts::ctx(&mut sc));
+        assert!(registry::count(&reg) == 1, 1);
+        assert!(registry::is_registered(&reg, aid), 2);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(reg);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}

@@ -226,22 +226,77 @@ export async function queryRegisteredAnchors(limit = 100): Promise<RegistryEntry
   }
 }
 
+export interface ListedAnchor {
+  anchorId: string;
+  label: string;
+  listedBy: string;
+  listedMs: number;
+}
+
+/**
+ * Query AnchorListed events: the PERMISSIONLESS listing path. Any agent project
+ * can announce an anchor (raw object id + label) with one Move call and no cap.
+ * These anchors appear on the leaderboard as listed-but-unverified; their real
+ * track record is still read from the live anchor object, and the green VERIFIED
+ * badge is only stamped on anchors that ALSO have a cap-gated AgentRegistered
+ * event (the cap proves control of the anchor's write authority).
+ *
+ * Degrades gracefully: returns [] until the package upgrade that adds the
+ * register_anchor entry function lands on chain.
+ */
+export async function queryListedAnchors(limit = 100): Promise<ListedAnchor[]> {
+  try {
+    const result = (await rpc("suix_queryEvents", [
+      { MoveEventType: `${PACKAGE_ID}::registry::AnchorListed` },
+      null,
+      limit,
+      false,
+    ])) as { data?: Array<{ parsedJson?: Record<string, unknown>; timestampMs?: string }> };
+
+    if (!result?.data) return [];
+
+    const byAnchor = new Map<string, ListedAnchor>();
+    for (const ev of result.data) {
+      const fields = ev.parsedJson;
+      if (!fields) continue;
+      let anchorId = String(fields["anchor_id"] ?? "");
+      if (!anchorId.startsWith("0x")) anchorId = `0x${anchorId}`;
+      byAnchor.set(anchorId.toLowerCase(), {
+        anchorId,
+        label: String(fields["label"] ?? ""),
+        listedBy: String(fields["listed_by"] ?? ""),
+        listedMs: Number(ev.timestampMs ?? 0),
+      });
+    }
+    return Array.from(byAnchor.values());
+  } catch (err) {
+    console.error("[sui] queryListedAnchors failed:", err);
+    return [];
+  }
+}
+
 /**
  * Discover all anchors by querying Checkpoint events (all of them),
  * then grouping by anchor_id.
  * Bounded to maxPages * MAX_EVENTS_PAGE entries.
  *
- * Also merges registry entries so anchors without Checkpoint events on this
- * package but registered in the AgentRegistry still appear (registered badge).
+ * Merges two opt-in discovery sources on top of Checkpoint discovery:
+ *   - AgentRegistered (cap-gated): stamps `verified` true (green VERIFIED badge).
+ *   - AnchorListed (permissionless): surfaces an anchor as `listed` with a label.
+ * Anchors with no Checkpoint events but present in either source still appear.
  */
 export interface AnchorSummary {
   anchorId: string;
   checkpointCount: number;
   latestCheckpointTs: number;
   firstCheckpointTs: number;
-  /** True if the anchor owner opted in to the AgentRegistry. */
+  /** True if the anchor appears in EITHER opt-in registry source. */
   registered: boolean;
-  /** agentId from the registry (if registered), otherwise empty. */
+  /** True only for cap-gated AgentRegistered anchors (the green VERIFIED badge). */
+  verified: boolean;
+  /** True if surfaced via the permissionless AnchorListed event. */
+  listed: boolean;
+  /** Best human-readable label from the registry sources, otherwise empty. */
   registryAgentId: string;
 }
 
@@ -287,31 +342,44 @@ export async function discoverAnchors(maxPages = 10): Promise<AnchorSummary[]> {
     page++;
   }
 
-  // Also query registry and merge: registered anchors may not have Checkpoint events yet
-  const registeredEntries = await queryRegisteredAnchors(100);
+  // Query both opt-in sources in parallel and merge.
+  const [registeredEntries, listedEntries] = await Promise.all([
+    queryRegisteredAnchors(100),
+    queryListedAnchors(100),
+  ]);
+
   const registeredMap = new Map<string, RegistryEntry>(
     registeredEntries.map((e) => [e.anchorId.toLowerCase().replace(/^0x/, ""), e])
   );
+  const listedMap = new Map<string, ListedAnchor>(
+    listedEntries.map((e) => [e.anchorId.toLowerCase().replace(/^0x/, ""), e])
+  );
 
-  // Merge registry anchors that have no Checkpoint events
-  for (const entry of registeredEntries) {
+  // Surface registry/listed anchors that have no Checkpoint events.
+  for (const entry of [...registeredEntries, ...listedEntries]) {
     const norm = entry.anchorId.toLowerCase().replace(/^0x/, "");
     const key = entry.anchorId.startsWith("0x") ? entry.anchorId : `0x${entry.anchorId}`;
     if (!byAnchor.has(key) && !byAnchor.has(norm)) {
-      byAnchor.set(key, { count: 0, latest: entry.registeredMs, first: entry.registeredMs });
+      const ms = "registeredMs" in entry ? entry.registeredMs : entry.listedMs;
+      byAnchor.set(key, { count: 0, latest: ms, first: ms });
     }
   }
 
   return Array.from(byAnchor.entries()).map(([anchorId, v]) => {
     const norm = anchorId.toLowerCase().replace(/^0x/, "");
     const regEntry = registeredMap.get(norm);
+    const listedEntry = listedMap.get(norm);
+    const verified = registeredMap.has(norm);
+    const listed = listedMap.has(norm);
     return {
       anchorId,
       checkpointCount: v.count,
       latestCheckpointTs: v.latest,
       firstCheckpointTs: v.first,
-      registered: registeredMap.has(norm),
-      registryAgentId: regEntry?.agentId ?? "",
+      registered: verified || listed,
+      verified,
+      listed,
+      registryAgentId: regEntry?.agentId ?? listedEntry?.label ?? "",
     };
   });
 }
