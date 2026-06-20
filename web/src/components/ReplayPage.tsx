@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, useReducedMotion, type Easing } from "framer-motion";
+import { ConnectButton } from "@mysten/dapp-kit";
+import "@mysten/dapp-kit/dist/index.css";
 import type { TraceEntry } from "@memtrace/core";
 import { readAnchorState, queryCheckpointEvents } from "../lib/sui";
 import { fetchSegment } from "../lib/walrus";
@@ -192,6 +194,9 @@ export default function ReplayPage() {
               <span className="w-1.5 h-1.5 rounded-full bg-accent-hi shrink-0" />
               {anchorId.slice(0, 6)}…{anchorId.slice(-4)}
             </a>
+            <div className="memtrace-connect">
+              <ConnectButton />
+            </div>
           </div>
         </div>
       </nav>

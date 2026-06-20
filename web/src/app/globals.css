@@ -178,3 +178,21 @@
     animation: none !important;
   }
 }
+
+/* Dapp-kit connect button on the replay nav — emerald to match the redesign. */
+.memtrace-connect button {
+  background: linear-gradient(135deg, #34e3b0 0%, #10b981 55%, #0c7a5e 100%) !important;
+  color: #04110d !important;
+  border: none !important;
+  font-weight: 600 !important;
+  font-size: 0.75rem !important;
+  line-height: 1 !important;
+  padding: 0.45rem 0.85rem !important;
+  border-radius: 0.55rem !important;
+  box-shadow: 0 8px 24px -12px rgba(16, 185, 129, 0.7) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+}
+.memtrace-connect button:hover {
+  transform: translateY(-1px) !important;
+  box-shadow: 0 12px 30px -12px rgba(52, 227, 176, 0.85) !important;
+}
