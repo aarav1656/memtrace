@@ -9,6 +9,14 @@
     "note": "Sui upgrades preserve the original module address; emitted events keep the original type. Query events by original id, make new Move calls against v3. v3 adds the EEqualSeqSubstitution guard.",
     "eventQueryId": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647"
   },
+  "registerAnchorUpgrade": {
+    "note": "PENDING GAS. registry::register_anchor (permissionless, emits AnchorListed) and the AnchorListed event are implemented, Move-tested (23/23 pass), and build clean, but the v4 upgrade has NOT landed: the wallet held ~0.34-0.52 SUI and the upgrade publish needs more than the balance covers; the testnet faucet HTTP endpoint rate-limited the IP and the web faucet requires a browser captcha. The 3 target anchors (showcase sui-market-watch, leash-adapter-testnet, judge-agent-verify) are ALREADY VERIFIED on the leaderboard via the existing cap-gated register/AgentRegistered path, so the live leaderboard feature ships today. register_anchor lands on the next upgrade when gas allows; the frontend already queries AnchorListed and degrades to [] until then.",
+    "status": "code-complete-pending-gas",
+    "upgradeCap": "0xf95a4b5e698129c618702f16313ae15ff310452e80c35406f63a4038f7bf6986",
+    "newEntryFunction": "memtrace::registry::register_anchor(registry, anchor_id, label)",
+    "newEvent": "memtrace::registry::AnchorListed",
+    "blockedAt": "2026-06-20"
+  },
   "sealDemo": {
     "note": "Live Seal-encrypted checkpoint verified over ciphertext without decryption.",
     "anchorId": "0x57da117c511681249ad416e2a95ff8d7aa4f4693a67d588d75c972be956037fe",
