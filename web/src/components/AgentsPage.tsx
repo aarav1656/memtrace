@@ -338,7 +338,7 @@ export default function AgentsPage() {
 
         // Load each anchor's live state + compute reputation in parallel
         await Promise.all(
-          summaries.map(async (summary, idx) => {
+          summaries.map(async (summary) => {
             try {
               const state = await readAnchorState(summary.anchorId);
               if (cancelled) return;
@@ -368,9 +368,17 @@ export default function AgentsPage() {
 
               if (cancelled) return;
 
+              // Match the row by anchorId, NOT by positional index. The array is
+              // re-sorted on every write below, so the captured `idx` no longer
+              // maps to this anchor once earlier tasks have reordered the array.
+              // Writing by index here corrupted rows (e.g. the showcase anchor
+              // rendered the leash-adapter's entry/session counts).
               setRows((prev) => {
-                const next = [...prev];
-                next[idx] = { ...next[idx], state, loadError: null, reputation };
+                const next = prev.map((r) =>
+                  r.anchorId === summary.anchorId
+                    ? { ...r, state, loadError: null, reputation }
+                    : r
+                );
                 // Sort by reputation score desc, then entryCount desc as tiebreaker
                 next.sort((a, b) => {
                   const aScore = a.reputation?.score ?? -1;
@@ -383,11 +391,13 @@ export default function AgentsPage() {
             } catch (err) {
               console.error(`[AgentsPage] readAnchorState failed for ${summary.anchorId}:`, err);
               if (cancelled) return;
-              setRows((prev) => {
-                const next = [...prev];
-                next[idx] = { ...next[idx], state: null, loadError: String(err), reputation: null };
-                return next;
-              });
+              setRows((prev) =>
+                prev.map((r) =>
+                  r.anchorId === summary.anchorId
+                    ? { ...r, state: null, loadError: String(err), reputation: null }
+                    : r
+                )
+              );
             }
           })
         );
