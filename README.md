@@ -30,6 +30,23 @@ Think `git log` + `git fsck` + crash recovery, for agent memory.
 
 Built for Sui Overflow 2026, Walrus track. First production user: Leash, a capped DeepBook trading agent (separate Overflow entry, Agentic Web track) whose every decision streams into a MemTrace anchor 24/7.
 
+## Why the integrity guarantee is contract-enforced, not operator-promised
+
+A Walrus-backed log that hash-chains entries off-chain (the design other agent-memory entries in this track use, e.g. a SHA-256 chain stored as a blob) has a gap: **the chain head lives off-chain, so the operator is the root of trust.** An operator can republish a mutated blob under a new blob id and point clients at it, with no on-chain record that the previous head ever existed or was replaced. There is nothing on-chain to contradict the swap. A verifier who only has the operator's "current" blob id can recompute the chain and it will pass, because they are verifying the operator's chosen version against itself.
+
+MemTrace closes that gap at the contract level. The trace root is committed to a cap-gated `TraceAnchor` Move object whose update path enforces two invariants that an operator cannot bypass:
+
+- **Monotonic, no-rewind (`ERewind`, abort code 1):** every checkpoint must present `to_seq >= entry_count`. History can only move forward. Truncating or rewinding the anchored log is rejected by the contract, not by a policy.
+- **Equal-seq substitution guard (`EEqualSeqSubstitution`, abort code 3):** at the same sequence number, the anchor will only accept a checkpoint that is byte-identical to the one already recorded (an idempotent retry). Re-pointing the anchor at a *different* blob id or root hash without advancing `to_seq` aborts. An operator therefore cannot silently swap the stored blob for a mutated one: to change the data they must advance the counter, which leaves a permanent, ordered, on-chain Checkpoint event for the old root and the new one. The substitution is detectable forever.
+
+The difference in one line: **an off-chain SHA-256 chain proves a blob is internally consistent with whatever head the operator currently serves; MemTrace proves the anchored head itself was never rewritten or substituted, because the Move contract refuses the substitution.** That is the property an off-chain chain cannot offer without deploying an equivalent on-chain anchor.
+
+This is enforced by the contract, not by the operator's promise. Read the Move source yourself: [`move/sources/trace.move`](move/sources/trace.move) (`ERewind` at the rewind assert, `EEqualSeqSubstitution` at the equal-seq guard), with one negative test per abort code in [`move/tests/trace_tests.move`](move/tests/trace_tests.move) (`test_checkpoint_rejects_equal_seq_blob_substitution` and `test_checkpoint_rejects_equal_seq_root_substitution`). The guard ships in the live v3 package `0xf181d06a…` and is proven on real testnet, not just in unit tests:
+
+- **The substitution attack aborts on-chain (reproducible):** on a dedicated anchor, checkpoint #1 commits `blob-GOOD` at seq 1 (tx `FnmKoUGRh1UYShUr6ZxWnjX5YU6rE3vjDjMypkHFLgkY`). An operator then tries to swap in `blob-EVIL` at the *same* seq 1 without advancing the counter: it aborts with **code 3 (`EEqualSeqSubstitution`)** in `trace::checkpoint` (attempted tx `EffPbofkvMWvqF2RgEq2AtpZapMwFvob1uu1uWnNVWAE`). Re-submitting the *identical* `blob-GOOD` at seq 1 succeeds (idempotent retry). So an operator literally cannot replace anchored data without advancing `to_seq` and leaving a permanent on-chain record. Full proof, including the throwaway anchor/cap ids, is in [`deployment.json`](deployment.json) under `substitutionGuardProof`. This is the exact attack an off-chain SHA-256 chain cannot stop.
+- **Three independent live anchors**, written by three independent producers, all verifiable right now: the 24/7 **showcase** market-watch anchor `0x5bc237ff…`, the 24/7 **Leash** trading anchor `0x378e5c48…`, and a **pure-Python** LangGraph-surface anchor `0x2990e8a3…` (checkpoint tx `4wWPaUxMNdD38vS1KpfKfxc7WNjbHxf8GNVdifmac9Vw`, Walrus blob `6iEpXaZNkaFysTSqjsYQtgefqjMM7jfhizPioOwMD70`), whose on-chain root matched the locally recomputed root.
+- **Verify over ciphertext, no decryption:** a Seal-encrypted checkpoint is verified against its on-chain root without ever decrypting the blob (demo anchor `0x57da117c…`, encrypted blob `DVFkoz7oNuspLMHR8Wz95j376o-RVm0YrJPv7mvakeM`). Integrity without disclosure.
+
 ## Live on Sui testnet
 
 | What | Where |

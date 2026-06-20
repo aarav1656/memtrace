@@ -19,6 +19,20 @@
     "sealPackageId": "0xbfa29822eb736cae689f6fef6d22cf5f86c4503b0f2fe8653f0754c5ac439461",
     "verifiedAt": "2026-06-19"
   },
+  "substitutionGuardProof": {
+    "note": "Live on-chain proof that the EEqualSeqSubstitution guard (abort code 3) blocks an operator from re-pointing an anchor at a different blob/root at the same seq without advancing the counter. Run on a dedicated throwaway anchor; the 3 live anchors (showcase/leash/python) were untouched. This is the property an off-chain SHA-256 chain (e.g. TuskPoint) cannot enforce: an operator there can republish a mutated blob under a new id with no on-chain record of the swap.",
+    "packageId": "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7",
+    "throwawayAnchorId": "0xe26e85a3ff41c9f341480dc1b73fb92f78cc207f0ad6f7d414243bc0171d8bf0",
+    "throwawayCapId": "0x636a9c6d0e4b7612dc938226775ba353576fb7adc9f019af23e764c4082dc9f8",
+    "createDigest": "7EG3JgzQpFWW7AEdStUT1PSDgLyV2uayDU4iCCtYRiAq",
+    "cp1GoodDigest": "FnmKoUGRh1UYShUr6ZxWnjX5YU6rE3vjDjMypkHFLgkY",
+    "cp1Blob": "blob-GOOD",
+    "substitutionAbortTx": "EffPbofkvMWvqF2RgEq2AtpZapMwFvob1uu1uWnNVWAE",
+    "substitutionAbortCode": 3,
+    "substitutionAbortFunction": "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7::trace::checkpoint",
+    "idempotentRetry": "same blob-GOOD at same seq 1 succeeds (idempotent retry); only a DIFFERENT blob/root at equal seq aborts with code 3",
+    "verifiedAt": "2026-06-20"
+  },
   "registryPackageId": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647",
   "registry": {
     "registryId": "0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef",
