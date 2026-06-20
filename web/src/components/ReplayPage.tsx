@@ -292,6 +292,12 @@ export default function ReplayPage() {
               <HeroPill>
                 <LockIcon /> blake2b-256 chain
               </HeroPill>
+              <a
+                href="/agents"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-teal/30 text-accent-hi hover:text-bg hover:bg-accent-hi hover:border-accent-hi transition-colors"
+              >
+                <StarIcon /> open agent leaderboard
+              </a>
             </motion.div>
           </div>
 
