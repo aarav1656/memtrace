@@ -11,8 +11,15 @@ agent ecosystem along without a rewrite or a JS runtime.
 ## Install
 
 ```bash
-pip install memtrace                 # stdlib-only core, zero dependencies
-pip install "memtrace[langchain]"    # adds the LangChain callback integration
+pip install memtrace-sui                 # stdlib-only core, zero dependencies
+pip install "memtrace-sui[langchain]"    # adds the LangChain callback integration
+```
+
+The distribution name is `memtrace-sui` (the bare `memtrace` name on PyPI belongs to an
+unrelated Valgrind tool). The import name stays `memtrace`:
+
+```python
+from memtrace import TraceSession            # import name is `memtrace`
 ```
 
 The core has **no third-party dependencies** (hashing, Walrus HTTP, and Sui RPC all use
@@ -56,27 +63,55 @@ a = read_anchor("0x<anchorId>", "testnet")
 verify_chain_with_root(entries, a.root_hash)
 ```
 
-## Sui-anchored (not just Walrus)
+## Sui-anchored (not just Walrus), from pure Python
 
 The adapter commits the trace root on Sui via the real deployed `trace::checkpoint`, so a
 Python/LangGraph agent's memory is anchored on-chain with the same contract the TypeScript
-SDK uses (not Walrus-only like LangGraph checkpointer competitors):
+SDK uses (not Walrus-only like LangGraph checkpointer competitors). It does this with **zero
+third-party dependencies and no `sui` CLI**: the PTB is signed by a pure-stdlib RFC 8032
+Ed25519 signer (`memtrace/suikey.py`, verified against the RFC test vectors) and submitted
+over `sui_executeTransactionBlock`.
+
+The simplest path: pass the anchor IDs to the session/handler and set `SUI_PRIVATE_KEY` in
+the environment. `checkpoint()` then publishes to Walrus AND commits the root on Sui:
 
 ```python
-from memtrace import AnchorConfig, anchor_checkpoint, read_anchor
+from memtrace.langgraph import MemTraceCallbackHandler
+
+h = MemTraceCallbackHandler(
+    "trading-agent-1",
+    package_id=PKG, anchor_id=ANCHOR, cap_id=CAP, network="testnet",
+)
+# ... run your graph with config={"callbacks": [h]} ...
+cp = h.checkpoint()       # {'blobId', 'rootHash', 'anchorTx'} when SUI_PRIVATE_KEY is set
+```
+
+Or call the lower-level submitter directly:
+
+```python
+from memtrace import submit_checkpoint, read_anchor
+import os
 
 cp = handler.checkpoint()                       # {'blobId', 'rootHash'} on Walrus
-cfg = AnchorConfig(package_id=PKG, anchor_id=ANCHOR, cap_id=CAP)
-tx = anchor_checkpoint(cfg, cp["blobId"], from_seq=0, to_seq=6, root_hash_hex=cp["rootHash"])
+res = submit_checkpoint(
+    package_id=PKG, anchor_id=ANCHOR, cap_id=CAP,
+    blob_id=cp["blobId"], from_seq=0, to_seq=6, root_hash_hex=cp["rootHash"],
+    private_key=os.environ["SUI_PRIVATE_KEY"], network="testnet",
+)
 assert read_anchor(ANCHOR).root_hash == cp["rootHash"]   # on-chain root == local root
 ```
 
-`anchor_checkpoint` submits a real signed transaction through the `sui` CLI (same
-prerequisite the TS path has: a configured signer + a TraceAnchor/TraceCap). Verified live:
-Python published Walrus blob `a15TtBilb8HH2OhA6O0KPiKFB_ChPxefS-l2IRNjJYI`, committed it on
-Sui (tx `Deauvs7iKcgKd5UitVJMVUZpR5YtM8aohuMuWGseS8Ti`, anchor
-`0x801cdf1ce2f116b0c2fb2c31308995d944e0aa1fc1b0b0b1860d375f1367c2a8`), and the on-chain
+`SUI_PRIVATE_KEY` is the `suiprivkey1...` string that `sui keytool export` emits (base64 or
+hex of the 32-byte Ed25519 secret also work). It is never printed by the library. When it is
+absent, `checkpoint()` honest-skips the on-chain anchor and still publishes the verifiable
+Walrus blob. Verified live on testnet: pure-Python published Walrus blob
+`6iEpXaZNkaFysTSqjsYQtgefqjMM7jfhizPioOwMD70`, signed and submitted the `trace::checkpoint`
+PTB (tx `4wWPaUxMNdD38vS1KpfKfxc7WNjbHxf8GNVdifmac9Vw`, anchor
+`0x2990e8a37ffa8e77f33b30889b8f40e86f269fb09fc9fce2678ceea71ab17002`), and the on-chain
 `root_hash` matched the locally computed root. See `examples/anchored_demo.py`.
+
+A CLI-backed fallback (`anchor_checkpoint`, which shells out to a configured `sui` CLI) is
+also exported for environments that prefer it.
 
 ## Cross-language proof
 

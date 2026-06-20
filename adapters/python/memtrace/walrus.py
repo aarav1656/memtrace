@@ -4,7 +4,7 @@ walrus.py: Walrus publisher/aggregator client (stdlib-only, no third-party deps)
 Mirrors sdk/src/walrus.ts: PUT bytes to the publisher, read the blob id from
 newlyCreated.blobObject.blobId (or alreadyCertified.blobId), GET from the
 aggregator by blob id. Retries with exponential backoff on transient errors.
-Stdlib urllib keeps `pip install memtrace` dependency-free (no supply-chain surface).
+Stdlib urllib keeps `pip install memtrace-sui` dependency-free (no supply-chain surface).
 """
 
 from __future__ import annotations

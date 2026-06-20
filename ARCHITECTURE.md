@@ -50,7 +50,7 @@ flowchart TD
         C_RES["resume"]
         C_DIFF["diff s-3 s-4"]
         C_CHK["checkpoint"]
-        C_RECALL["recall (stub, P1)"]
+        C_RECALL["recall"]
     end
 
     subgraph MCP["MCP Server"]
@@ -132,7 +132,7 @@ The canonical implementation of the hash-chain spec (blake2b-256, sorted keys, n
 
 ### CLI (`cli/`)
 
-A thin shell over the SDK with `--json` output on every command. Read-only commands (`verify`, `log`, `show`, `resume`, `replay`, `diff`) require only `--anchor` and `--package` flags; no credentials needed. Write commands (`checkpoint`) need `TRACE_CAP_ID` and a signer in `.env`. The `recall` command is registered but exits with a "not yet implemented" message (see Honest Scope).
+A thin shell over the SDK with `--json` output on every command. Read-only commands (`verify`, `log`, `show`, `resume`, `replay`, `diff`) require only `--anchor` and `--package` flags; no credentials needed. Write commands (`checkpoint`) need `TRACE_CAP_ID` and a signer in `.env`. The `recall <query>` command performs semantic recall over verified memory: it rebuilds the chain from on-chain checkpoints, runs `recallFromChain` (sdk/src/recall.ts) to score candidates by meaning, and returns the top-k past memories with their verifying anchor.
 
 ### MCP Server (`mcp/`)
 
@@ -144,7 +144,7 @@ Six tools exposed via the Model Context Protocol: `memtrace_resume`, `memtrace_l
 
 `adapters/leash/`: polls the Leash trading agent's ActivityLog on-chain object and relays each event as a MemTrace entry, writing to the Leash adapter anchor (`0x378e5c...`). Runs 24/7 under nohup.
 
-`adapters/python/`: a stdlib-only Python port of the hash chain and Walrus publish path, with a `MemTraceCallbackHandler` that integrates with any LangGraph or LangChain agent via `config={"callbacks": [handler]}`. Blob is published to Walrus; the Sui anchor submission step is not yet implemented in Python (see Honest Scope).
+`adapters/python/`: a stdlib-only Python port of the hash chain and Walrus publish path, with a `MemTraceCallbackHandler` that integrates with any LangGraph or LangChain agent via `config={"callbacks": [handler]}`. Blob is published to Walrus, then the root is committed on Sui via `submit_checkpoint` (adapters/python/memtrace/anchor.py): a pure-stdlib RFC 8032 Ed25519 signer BCS-encodes and submits the `trace::checkpoint` PTB over `sui_executeTransactionBlock`, with no `sui` CLI, no `@mysten/sui`, and no native crypto dependency. `TraceSession.checkpoint` runs the anchor when the package/anchor/cap IDs are configured and `SUI_PRIVATE_KEY` is set, and honest-skips it (Walrus blob still published) otherwise.
 
 ### Web Frontend (`web/`, Next.js on Vercel)
 

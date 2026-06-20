@@ -25,7 +25,7 @@ from .chain import (
 )
 from .walrus import WalrusConfig, walrus_publish, walrus_fetch_text
 from .trace import TraceSession
-from .anchor import read_anchor, AnchorState, AnchorConfig, anchor_checkpoint
+from .anchor import read_anchor, AnchorState, AnchorConfig, anchor_checkpoint, submit_checkpoint
 
 __version__ = "0.1.0"
 
@@ -45,5 +45,6 @@ __all__ = [
     "AnchorState",
     "AnchorConfig",
     "anchor_checkpoint",
+    "submit_checkpoint",
     "__version__",
 ]

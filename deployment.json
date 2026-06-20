@@ -81,5 +81,18 @@
     "agentId": "sui-market-watch",
     "createdAt": "2026-06-12T16:48:26.308Z",
     "network": "testnet"
+  },
+  "pythonAdapter": {
+    "note": "Proves `pip install memtrace-sui && python examples/anchored_demo.py` produces a real on-chain commitment from pure Python: the adapter signs the trace::checkpoint PTB with a pure-stdlib RFC 8032 Ed25519 signer (memtrace/suikey.py, no sui CLI, no @mysten/sui, no native crypto dep) and submits it over sui_executeTransactionBlock. The on-chain root_hash and blob_id matched the locally computed values. Separate demo anchor; the live feeders were untouched.",
+    "packageId": "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7",
+    "anchorId": "0x2990e8a37ffa8e77f33b30889b8f40e86f269fb09fc9fce2678ceea71ab17002",
+    "capId": "0x2b2f4106fd0f1317300e9f960965dc8bd42391d6d77407f8619f82eb0a8fef3e",
+    "createDigest": "DjFkJb7LRQT4KLCKYnKQETH8DsXVCPKqe4yx4cFDJZQY",
+    "anchorTx": "4wWPaUxMNdD38vS1KpfKfxc7WNjbHxf8GNVdifmac9Vw",
+    "blobId": "6iEpXaZNkaFysTSqjsYQtgefqjMM7jfhizPioOwMD70",
+    "rootHash": "612eb1cf42a03996d853b71e599cb655f7e8f2f7f107772ad2de5f81b851471a",
+    "agentId": "py-anchored-demo",
+    "network": "testnet",
+    "verifiedAt": "2026-06-20"
   }
 }

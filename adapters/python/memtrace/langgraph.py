@@ -47,8 +47,16 @@ class MemTraceCallbackHandler(_Base):
         session_label: str,
         walrus: Optional[WalrusConfig] = None,
         checkpoint_every: int = 0,
+        package_id: Optional[str] = None,
+        anchor_id: Optional[str] = None,
+        cap_id: Optional[str] = None,
+        network: str = "testnet",
     ) -> None:
-        self.session = TraceSession(session_label, walrus=walrus)
+        # Hold the anchor config so each rotated TraceSession keeps committing on-chain.
+        self._anchor_kwargs = dict(
+            package_id=package_id, anchor_id=anchor_id, cap_id=cap_id, network=network
+        )
+        self.session = TraceSession(session_label, walrus=walrus, **self._anchor_kwargs)
         self._checkpoint_every = checkpoint_every
         self.last_checkpoint: Optional[Dict[str, str]] = None
 
@@ -62,6 +70,7 @@ class MemTraceCallbackHandler(_Base):
                 walrus=self.session.walrus,
                 initial_seq=entry["seq"] + 1,
                 last_anchored_hash=entry["hash"],
+                **self._anchor_kwargs,
             )
         return entry
 
