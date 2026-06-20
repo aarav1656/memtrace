@@ -4,7 +4,7 @@
  * Retries to handle testnet indexer lag (KNOWN-RPC-ISSUES.md #1).
  */
 
-import { ANCHOR_ID, PACKAGE_ID, REGISTRY_ID, SUI_RPC, MAX_EVENTS_PAGE } from "./constants";
+import { ANCHOR_ID, PACKAGE_ID, LISTED_EVENT_PACKAGE_ID, REGISTRY_ID, SUI_RPC, MAX_EVENTS_PAGE } from "./constants";
 
 export interface AnchorState {
   anchorId: string;
@@ -241,13 +241,15 @@ export interface ListedAnchor {
  * badge is only stamped on anchors that ALSO have a cap-gated AgentRegistered
  * event (the cap proves control of the anchor's write authority).
  *
- * Degrades gracefully: returns [] until the package upgrade that adds the
- * register_anchor entry function lands on chain.
+ * Queried under LISTED_EVENT_PACKAGE_ID (the v4 package that introduced this
+ * event type), not PACKAGE_ID: AnchorListed did not exist at original publish,
+ * so its events are emitted under the upgraded package id. Degrades gracefully:
+ * returns [] on any RPC error.
  */
 export async function queryListedAnchors(limit = 100): Promise<ListedAnchor[]> {
   try {
     const result = (await rpc("suix_queryEvents", [
-      { MoveEventType: `${PACKAGE_ID}::registry::AnchorListed` },
+      { MoveEventType: `${LISTED_EVENT_PACKAGE_ID}::registry::AnchorListed` },
       null,
       limit,
       false,

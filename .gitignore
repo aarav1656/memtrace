@@ -26,3 +26,4 @@ scripts/.demo-*
 .env*.local
 .memtrace.json
 web/vercel.json
+.gstack/

@@ -10,12 +10,36 @@
     "eventQueryId": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647"
   },
   "registerAnchorUpgrade": {
-    "note": "PENDING GAS. registry::register_anchor (permissionless, emits AnchorListed) and the AnchorListed event are implemented, Move-tested (23/23 pass), and build clean, but the v4 upgrade has NOT landed: the wallet held ~0.34-0.52 SUI and the upgrade publish needs more than the balance covers; the testnet faucet HTTP endpoint rate-limited the IP and the web faucet requires a browser captcha. The 3 target anchors (showcase sui-market-watch, leash-adapter-testnet, judge-agent-verify) are ALREADY VERIFIED on the leaderboard via the existing cap-gated register/AgentRegistered path, so the live leaderboard feature ships today. register_anchor lands on the next upgrade when gas allows; the frontend already queries AnchorListed and degrades to [] until then.",
-    "status": "code-complete-pending-gas",
+    "note": "LANDED. v4 upgrade published the permissionless registry::register_anchor entry and the AnchorListed event. Three real anchors were listed permissionlessly (in addition to their existing cap-gated VERIFIED records where present): showcase sui-market-watch, leash-adapter-testnet, and py-anchored-demo. AnchorListed events are emitted under the v4 package id (0x81a74ec1...), NOT the original 0xe5f1c042, because AnchorListed is a NEW event type added in the upgrade. The web frontend was fixed to query AnchorListed under the v4 id (LISTED_EVENT_PACKAGE_ID); the live leaderboard now surfaces the listed badge (py-anchored-demo shows `listed`; the two cap-holding anchors show the higher VERIFIED badge). Verified on testnet and on the live site memtrace-sui.vercel.app/agents.",
+    "status": "live",
     "upgradeCap": "0xf95a4b5e698129c618702f16313ae15ff310452e80c35406f63a4038f7bf6986",
-    "newEntryFunction": "memtrace::registry::register_anchor(registry, anchor_id, label)",
-    "newEvent": "memtrace::registry::AnchorListed",
-    "blockedAt": "2026-06-20"
+    "v4PackageId": "0x81a74ec1c7db86a3f7f204d1479a352d6a35b97a27b900ca0cd479cae91b01ba",
+    "v4Version": 4,
+    "upgradeDigest": "5XtVRUUgeuGtqmTxkjHufDM5NG1Rw5jo2ZUEioH4PTui",
+    "newEntryFunction": "memtrace::registry::register_anchor(registry, anchor_id, label, clock)",
+    "newEvent": "0x81a74ec1c7db86a3f7f204d1479a352d6a35b97a27b900ca0cd479cae91b01ba::registry::AnchorListed",
+    "registryId": "0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef",
+    "listings": [
+      {
+        "anchorId": "0x92ceabd4c0cdcaf00ab5da3357e79ef61cee2dd2880ea806be073c87f80afa19",
+        "label": "sui-market-watch",
+        "registerAnchorDigest": "2K1gLGtg7ju6AkQSnEWvBJy62k5Sjw8UdoM1LBnzRrpS",
+        "alsoVerified": true
+      },
+      {
+        "anchorId": "0x3a097e70573acef8dc4ca34446b96b347a4f0632a131f55ab3d1006551216b0c",
+        "label": "leash-adapter-testnet",
+        "registerAnchorDigest": "ATe3x9YvjxQ8oRVbpytRjAEgDNUojKAShNremYhttEDR",
+        "alsoVerified": true
+      },
+      {
+        "anchorId": "0x2990e8a37ffa8e77f33b30889b8f40e86f269fb09fc9fce2678ceea71ab17002",
+        "label": "py-anchored-demo",
+        "registerAnchorDigest": "CYs7jqmGm85tGEfQPpxxX4xVLW4uX5jRompjnCFBuiig",
+        "alsoVerified": false
+      }
+    ],
+    "landedAt": "2026-06-20"
   },
   "sealDemo": {
     "note": "Live Seal-encrypted checkpoint verified over ciphertext without decryption.",

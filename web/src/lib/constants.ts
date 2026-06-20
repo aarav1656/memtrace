@@ -25,6 +25,16 @@ export const LATEST_PACKAGE_ID =
 export const REGISTRY_ID =
   "0x187b493a0345e701356fe77eb00f2a752f505d96a6b3ab31a8e67874bb1b78ef";
 
+// Package id that introduced register_anchor / AnchorListed (v4, 2026-06-20).
+// Unlike Checkpoint and AgentRegistered (which existed at the original publish and
+// therefore keep the original module address 0xe5f1c042 on every emitted event),
+// AnchorListed is a NEW event type added in the v4 upgrade. Events for a type that
+// did not exist at original publish are emitted under the upgraded package id, so
+// AnchorListed must be queried by THIS id, not PACKAGE_ID. Querying it under the
+// original id matches zero events (verified on testnet 2026-06-20).
+export const LISTED_EVENT_PACKAGE_ID =
+  "0x81a74ec1c7db86a3f7f204d1479a352d6a35b97a27b900ca0cd479cae91b01ba";
+
 export const SUI_NETWORK = "testnet";
 
 export const SUI_RPC = "https://fullnode.testnet.sui.io:443";
