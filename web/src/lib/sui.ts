@@ -26,19 +26,39 @@ export interface CheckpointEvent {
 }
 
 async function rpc(method: string, params: unknown[]): Promise<unknown> {
-  const res = await fetch(SUI_RPC, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  if (!res.ok) {
-    throw new Error(`[sui] RPC HTTP ${res.status}`);
+  const endpoint = SUI_RPC || 'https://fullnode.testnet.sui.io:443';
+  if (!endpoint) {
+    throw new Error('[sui] RPC endpoint not configured (SUI_RPC empty)');
   }
-  const json = (await res.json()) as { result?: unknown; error?: { message: string } };
-  if (json.error) {
-    throw new Error(`[sui] RPC error: ${json.error.message}`);
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout
+
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      throw new Error(`[sui] RPC HTTP ${res.status}`);
+    }
+    const json = (await res.json()) as { result?: unknown; error?: { message: string } };
+    if (json.error) {
+      throw new Error(`[sui] RPC error: ${json.error.message}`);
+    }
+    return json.result;
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`[sui] RPC timeout after 30s calling ${method}`);
+    }
+    throw err;
   }
-  return json.result;
 }
 
 /**
