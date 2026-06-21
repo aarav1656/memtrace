@@ -4,6 +4,20 @@
 
 > Your agent remembers every decision it ever made, proves its history was never rewritten, and survives death.
 
+## Advanced features (verified on testnet)
+
+These features were built in competitive waves after analyzing rival Walrus-track entries. Every proof is independently verifiable on Sui testnet or a live Walrus aggregator.
+
+| Feature | Proof |
+|---------|-------|
+| On-chain Walrus `end_epoch` + BLOB TTL telemetry | pkg v5 `0x26fb2c60`; `CheckpointTtl` event tx `8QKcNJYr`, `end_epoch=440` readable on-chain |
+| Renewal-aware feeder (re-extends blobs before expiry) | live showcase feeder running 24/7; TTL dashboard panel shows current epoch vs `end_epoch` |
+| On-chain forkable memory (fork + append-only rollback) | pkg v6 `0x80fc153b`; `ForkCreated` tx `DnAENVtd`, `Rollback` tx `ZykH9pnS`; feeders untouched by fork |
+| Walrus Quilt batching (flag-gated, patch-id addressed) | real quilt `UK-47SWH`; 2 patches HTTP 200 payload-match; 97 passing tests (commit `3bf7cce`) |
+| Connect-wallet register-agent + anchor-checkpoint | `register` tx `v9PAtPfL`, `anchor` tx `8RiojsmC`; Walrus blob `8IKkyzlB` owned by judge wallet |
+
+Feeders that keep the "live usage" artifact alive run under nohup supervisors 24/7. The showcase anchor (`0x5bc237ff`) and Leash anchor (`0x378e5c48`) have been writing real decisions continuously since deployment.
+
 ## What's new (V4)
 
 - **Semantic memory recall**: `memtrace recall "<query>"` makes the memory useful, not just tamper-evident. It embeds the query and every candidate trace entry, ranks by cosine similarity, and returns the top-k most relevant PAST memories across sessions and across agents, each with its on-chain anchor and verification status. The recall and showcase agents read the same embedding config from the environment, so setting `OPENROUTER_API_KEY` (or `MEMTRACE_EMBED_API_KEY`) automatically upgrades recall to a real OpenAI-compatible cloud provider, which sharpens ranking on terse numeric entries; with no key it falls back to a deterministic local embedding so recall runs with zero setup. Each result reports which backend produced its vectors. Verified live against the 24/7 showcase anchor (447 verified candidates, top hits are the volatility-driven band decisions; the cited run used the local backend).

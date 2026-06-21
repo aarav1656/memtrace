@@ -8,6 +8,16 @@
 - Package (v3): `0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7`
 - Network: Sui testnet
 
+## Advanced features (verified on testnet)
+
+| Feature | Proof |
+|---------|-------|
+| On-chain Walrus `end_epoch` + BLOB TTL telemetry | pkg v5 `0x26fb2c60`; `CheckpointTtl` event tx `8QKcNJYr`, `end_epoch=440` |
+| Renewal-aware feeder (extends blobs before expiry) | live showcase anchor `0x5bc237ff` running 24/7 with TTL dashboard panel |
+| On-chain forkable memory (fork + append-only rollback) | pkg v6 `0x80fc153b`; `ForkCreated` tx `DnAENVtd`, `Rollback` tx `ZykH9pnS` |
+| Walrus Quilt batching (flag-gated, patch-id addressed) | quilt `UK-47SWH`; 2 patches HTTP 200 payload-match; 97 tests (commit `3bf7cce`) |
+| Connect-wallet register-agent + anchor-checkpoint | `register` tx `v9PAtPfL`, `anchor` tx `8RiojsmC`; blob `8IKkyzlB` judge-owned |
+
 ## 60-second judge demo
 
 1. Open https://memtrace-sui.vercel.app. The hero shows the live count of decisions logged (9,200+ and climbing) by a 24/7 autonomous agent, with the on-chain anchor and the resolvable Walrus blob linked. Click any entry, then open the Replay panel: the browser recomputes every blake2b-256 hash and matches the chain against the on-chain root. Toggle Tamper: mutate one byte and the chain rejects it in-browser.
