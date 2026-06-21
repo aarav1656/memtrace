@@ -34,6 +34,8 @@ export { verifyChain, verifyChainWithRoot, computeEntryHash, canonicalJson, buil
 export type { TraceEntry, EntryKind, VerifyResult } from "./chain.js";
 export { walrusPublish, walrusPublishWithTtl, walrusFetch, walrusFetchText } from "./walrus.js";
 export type { WalrusConfig, WalrusPublishResult } from "./walrus.js";
+export { publishQuilt, fetchQuiltPatch, buildQuiltBytes } from "./walrus-quilt.js";
+export type { QuiltSegment, QuiltPublishResult, QuiltEncodeResult } from "./walrus-quilt.js";
 export { readAnchor, submitCheckpoint, submitCheckpointWithTtl, readAnchorEndEpoch, submitStartSession, queryCheckpointEvents, queryAllCheckpointEvents, makeSuiClient, readWalrusEpoch } from "./anchor.js";
 export type { AnchorConfig, AnchorState, CheckpointEvent } from "./anchor.js";
 export { renewIfNeeded } from "./renew.js";
