@@ -28,7 +28,7 @@
 
 | Property | Proof (Sui testnet) |
 |---|---|
-| Substitution guard (`EEqualSeqSubstitution`, abort code 3) | tx `EffPbofkvMWvqF2RgEq2AtpZapMwFvob1uu1uWnNVWAE` — re-pointing an anchor at a different blob/root at the same seq aborts; idempotent retry of the same blob succeeds |
+| Substitution guard (`EEqualSeqSubstitution`, abort code 3) | tx `EffPbofkvMWvqF2RgEq2AtpZapMwFvob1uu1uWnNVWAE`, re-pointing an anchor at a different blob/root at the same seq aborts; idempotent retry of the same blob succeeds |
 | `register_anchor` permissionless leaderboard join | `sui-market-watch` `2K1gLGtg7ju6AkQSnEWvBJy62k5Sjw8UdoM1LBnzRrpS`, `leash-adapter-testnet` `ATe3x9YvjxQ8oRVbpytRjAEgDNUojKAShNremYhttEDR`, `py-anchored-demo` `CYs7jqmGm85tGEfQPpxxX4xVLW4uX5jRompjnCFBuiig` |
 | Two distinct codebases share one registry | showcase anchor `72eNwQAM2r5iL6mM74Ep2nZ6xjqtmsbtfZZ258WBvv1h`, Leash adapter anchor `6EPiD68YWMS126PFJMZAX2oNJyyvk9RsmdytPb2gbLD4` |
 | Seal-encrypted checkpoint verified over ciphertext | tx `3vohi96rswqTXijAptLxz4bQroZ6nodMJL1viNwAVz3n`, blob `DVFkoz7oNuspLMHR8Wz95j376o-RVm0YrJPv7mvakeM` |
