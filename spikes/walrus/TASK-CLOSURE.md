@@ -36,12 +36,12 @@
 6. **Record encoding findings in PRD section 13:** ✓
    - Question 2 (SDK vs raw HTTP): Answered with raw HTTP recommendation
    - Question 3 (Blob ID encoding): Answered with base64-URL details + examples
-   - Location: /Users/kamal/sui/memtrace/PRD.md lines 307-309
+   - Location: PRD.md lines 307-309
 
 7. **Update KNOWN-RPC-ISSUES.md items 3-4:** ✓
    - Item 3 (Blob ID encoding): Marked verified with round-trip proof
    - Item 4 (Size limits): Marked verified with 1MB test result
-   - Location: /Users/kamal/sui/memtrace/KNOWN-RPC-ISSUES.md
+   - Location: KNOWN-RPC-ISSUES.md
 
 ---
 

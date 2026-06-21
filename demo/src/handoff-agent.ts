@@ -20,6 +20,7 @@
 import { MemTrace } from "@memtrace/core";
 import { readFileSync, existsSync, writeFileSync } from "fs";
 import { join } from "path";
+import os from "os";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 
 // ─── Colors ──────────────────────────────────────────────────────────────────
@@ -55,7 +56,7 @@ function loadEnv(): void {
 function loadSigner(): Ed25519Keypair {
   const keystorePath =
     process.env["SUI_KEYSTORE_PATH"] ??
-    join(process.env["HOME"] ?? "/Users/kamal", ".sui/sui_config/sui.keystore");
+    join(process.env["HOME"] ?? os.homedir(), ".sui/sui_config/sui.keystore");
   const keyIndex = Number(process.env["SUI_KEY_INDEX"] ?? "1");
   const keys: string[] = JSON.parse(readFileSync(keystorePath, "utf-8"));
   const keyBytes = Buffer.from(keys[keyIndex], "base64");

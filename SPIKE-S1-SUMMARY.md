@@ -281,4 +281,4 @@ export async function fetchSegment(
 
 **Spike Executor:** Claude Code (Haiku 4.5)  
 **Date:** 2026-06-10  
-**Location:** `/Users/kamal/sui/memtrace/spikes/walrus/`
+**Location:** `spikes/walrus/`

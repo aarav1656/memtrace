@@ -25,7 +25,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEMO_DIR="$REPO_ROOT/demo"
 AGENT_JS="$DEMO_DIR/dist/handoff-agent.js"
 CLI_JS="$REPO_ROOT/cli/dist/index.js"
-NODE="${NODE:-$(command -v node || echo "/Users/kamal/.nvm/versions/node/v23.10.0/bin/node")}"
+NODE="${NODE:-$(command -v node || echo "node")}"
 
 # ── Colors ───────────────────────────────────────────────────────────────────
 RED='\033[0;31m'

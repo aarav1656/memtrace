@@ -16,6 +16,7 @@ import { MemTrace } from "@memtrace/core";
 import { withMemTrace } from "@memtrace/vercel-ai";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import os from "os";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 
 // ─── Load env ─────────────────────────────────────────────────────────────────
@@ -44,7 +45,7 @@ async function main(): Promise<void> {
   if (!apiKey) {
     console.error(
       "[research-agent] FATAL: OPENROUTER_API_KEY is not set.\n" +
-        "Add OPENROUTER_API_KEY=sk-or-v1-... to /Users/kamal/sui/memtrace/.env\n" +
+        "Add OPENROUTER_API_KEY=sk-or-v1-... to .env in the memtrace root\n" +
         "Get a key at https://openrouter.ai/keys (free tier available)"
     );
     process.exit(1);
@@ -53,7 +54,7 @@ async function main(): Promise<void> {
   // Load signer from keystore
   const keystorePath =
     process.env["SUI_KEYSTORE_PATH"] ??
-    join(process.env["HOME"] ?? "/Users/kamal", ".sui/sui_config/sui.keystore");
+    join(process.env["HOME"] ?? os.homedir(), ".sui/sui_config/sui.keystore");
   const keyIndex = Number(process.env["SUI_KEY_INDEX"] ?? "1");
   const keys: string[] = JSON.parse(readFileSync(keystorePath, "utf-8"));
   const keyBytes = Buffer.from(keys[keyIndex], "base64");

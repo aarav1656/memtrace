@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-NODE="${NODE:-$(command -v node || echo /Users/kamal/.nvm/versions/node/v23.10.0/bin/node)}"
+NODE="${NODE:-$(command -v node || echo "node")}"
 CLI="$REPO_ROOT/cli/dist/index.js"
 
 GREEN='\033[0;32m'; CYAN='\033[0;36m'; BOLD='\033[1m'; RED='\033[0;31m'; RESET='\033[0m'

@@ -20,6 +20,7 @@
 
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join, dirname } from "path";
+import os from "os";
 import { fileURLToPath } from "url";
 import { MemTrace, MemWalBridge } from "@memtrace/core";
 import { loadSignerFromKeystore, renewIfNeeded } from "@memtrace/core";
@@ -322,7 +323,7 @@ async function main(): Promise<void> {
   })();
 
   const keystorePath = process.env["SUI_KEYSTORE_PATH"] ??
-    join(process.env["HOME"] ?? "/Users/kamal", ".sui/sui_config/sui.keystore");
+    join(process.env["HOME"] ?? os.homedir(), ".sui/sui_config/sui.keystore");
   const keyIndex = Number(process.env["SUI_KEY_INDEX"] ?? "1");
   const signer = loadSignerFromKeystore(keystorePath, keyIndex);
   console.log("[showcase-agent] signer:", signer.getPublicKey().toSuiAddress());

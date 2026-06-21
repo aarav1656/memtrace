@@ -8,7 +8,7 @@ Verifiable agent memory on Walrus: hash-chained JSONL decision logs published as
 
 ## Hard rules
 
-1. **Standalone product.** Never import Leash/provenant code into this repo. The Leash adapter (`adapters/leash`) talks to Leash through public interfaces only (events, RPC, env-configured IDs). If you find yourself copying a file from `/Users/kamal/sui/provenant`, stop and re-implement the minimal piece here.
+1. **Standalone product.** Never import Leash/provenant code into this repo. The Leash adapter (`adapters/leash`) talks to Leash through public interfaces only (events, RPC, env-configured IDs). If you find yourself copying a file from the provenant repo, stop and re-implement the minimal piece here.
 2. **No mocks, no stubs, no placeholders.** Every Walrus call hits a real publisher. Every Sui call hits real testnet/mainnet. Every MemWal call hits the real relayer. No file named `*-mock*` or `*-stub*`. No `TODO` left in committed code. (Global CLAUDE.md Part A/B applies in full.)
 3. **The hash-chain spec in PRD.md section 4.1 is frozen.** Canonical JSON = sorted keys, no whitespace, UTF-8; blake2b-256; genesis prev = 32 zero bytes. Any change requires regenerating `fixtures/chain-golden.jsonl` and a PRD edit in the same commit.
 4. **Verified-API table (PRD section 6) is the only trusted API memory.** Before using any MemWal/Walrus/Sui surface not in that table, verify against live docs (`curl https://r.jina.ai/<url>` for JS-rendered docs) or local repo code, then add a row.

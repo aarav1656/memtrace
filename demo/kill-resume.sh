@@ -13,7 +13,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-NODE="${NODE:-$(which node 2>/dev/null || echo "/Users/kamal/.nvm/versions/node/v20.18.0/bin/node")}"
+NODE="${NODE:-$(which node 2>/dev/null || echo "node")}"
 SCRIPTS_DIR="$REPO_ROOT/scripts"
 META_FILE="$SCRIPTS_DIR/.demo-kill-resume-meta.json"
 SPILL_FILE="$SCRIPTS_DIR/.demo-spill.jsonl"

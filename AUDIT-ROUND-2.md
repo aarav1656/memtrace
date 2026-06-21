@@ -132,7 +132,7 @@ node create/dist/index.js /tmp/scaffold-out-$$ --yes --agent-id test-audit-agent
 ```
 
 **Generated files:**
-- `package.json` with `@memtrace/core: "file:/Users/kamal/sui/memtrace/sdk"` (correct path resolves)
+- `package.json` with `@memtrace/core: "file:<repo>/sdk"` (correct path resolves)
 - `tsconfig.json`
 - `.env.example` and `.env` (TRACE_ANCHOR_ID= and TRACE_CAP_ID= intentionally empty)
 - `.gitignore` containing `.env` (secrets gate present)
@@ -144,9 +144,9 @@ node create/dist/index.js /tmp/scaffold-out-$$ --yes --agent-id test-audit-agent
 
 **TODO/stub/mock sweep:** Zero hits in any generated file.
 
-**file: dependency path:** `"@memtrace/core": "file:/Users/kamal/sui/memtrace/sdk"` resolves to an existing directory with a built `dist/` tree. The path is an absolute local path that works inside the monorepo; when published to npm this will be replaced with a semver version (noted in code comment).
+**file: dependency path:** `"@memtrace/core": "file:<repo>/sdk"` resolves to an existing directory with a built `dist/` tree. The path is an absolute local path that works inside the monorepo; when published to npm this will be replaced with a semver version (noted in code comment).
 
-**Finding F11 (P2):** The `file:` dependency path in generated `package.json` is machine-specific (`file:/Users/kamal/sui/memtrace/sdk`). Any user who runs `npx create-memtrace-agent` from a different machine (i.e. outside this repo checkout) will get a broken dependency. The scaffolder correctly sets `coreDep = isInsideRepo ? file:path : "^0.1.0"`, but `@memtrace/core` has not been published to npm yet (`create/src/index.ts` comment: "When this scaffolder is installed from npm, change to a real semver"). Until the package is published, `npx create-memtrace-agent` from outside the repo will fail on `npm install` with a "package not found at file:" error. This is a pre-publication issue, not a bug in the current repo-local workflow.
+**Finding F11 (P2):** The `file:` dependency path in generated `package.json` is machine-specific (resolves to the local repo checkout of sdk). Any user who runs `npx create-memtrace-agent` from a different machine (i.e. outside this repo checkout) will get a broken dependency. The scaffolder correctly sets `coreDep = isInsideRepo ? file:path : "^0.1.0"`, but `@memtrace/core` has not been published to npm yet (`create/src/index.ts` comment: "When this scaffolder is installed from npm, change to a real semver"). Until the package is published, `npx create-memtrace-agent` from outside the repo will fail on `npm install` with a "package not found at file:" error. This is a pre-publication issue, not a bug in the current repo-local workflow.
 
 **Finding F12 (P2):** `create/src/index.ts` line 188 has a silent catch in `hasKeystore()`:
 ```typescript

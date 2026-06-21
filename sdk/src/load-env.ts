@@ -8,6 +8,7 @@
 
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import os from "os";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 
 export interface MemTraceEnv {
@@ -83,7 +84,7 @@ export function loadMemTraceEnv(): MemTraceEnv {
 
   // Load signer from keystore
   const keystorePath = process.env["SUI_KEYSTORE_PATH"] ?? join(
-    process.env["HOME"] ?? "/Users/kamal",
+    process.env["HOME"] ?? os.homedir(),
     ".sui/sui_config/sui.keystore"
   );
   // Default key index is 0, but can be overridden via SUI_KEY_INDEX env var.
