@@ -500,6 +500,291 @@ fun test_checkpoint_rejects_bad_hash_length() {
     ts::end(sc);
 }
 
+// ---- Fork / rollback (branching memory) tests ----
+
+/// fork() creates a NEW child anchor carrying lineage (parent_anchor_id, at_seq) to the
+/// parent, recorded on-chain (is_fork + forked_from). The parent is NOT mutated and the
+/// child starts at entry_count 0 with its own cap.
+#[test]
+fun test_fork_creates_child_with_parent_ref() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"parent-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    // Advance the parent to seq 40 so we can fork from real history.
+    ts::next_tx(&mut sc, ALICE);
+    let parent_id;
+    let child_id;
+    {
+        let mut parent = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        trace::checkpoint(&mut parent, &cap, std::string::utf8(b"p-blob"), 0, 40, root_hash_1(), &clk);
+        parent_id = trace::anchor_id(&parent);
+
+        // Fork at seq 40 -> brand-new child anchor + child cap to sender.
+        trace::fork(&parent, &cap, 40, std::string::utf8(b"child-path-B"), &clk, ts::ctx(&mut sc));
+
+        // Parent untouched by the fork.
+        assert!(trace::entry_count(&parent) == 40, 0);
+        assert!(!trace::is_fork(&parent), 1);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(parent);
+        ts::return_to_sender(&sc, cap);
+    };
+    // Resolve the child anchor id: ALICE now holds two caps (parent + child). The child
+    // cap is the one whose anchor_id != parent_id. take ordering is not relied upon.
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let cap_x = ts::take_from_sender<TraceCap>(&sc);
+        let cap_y = ts::take_from_sender<TraceCap>(&sc);
+        let ax = trace::cap_anchor_id(&cap_x);
+        let ay = trace::cap_anchor_id(&cap_y);
+        child_id = if (ax == parent_id) { ay } else { ax };
+        ts::return_to_sender(&sc, cap_x);
+        ts::return_to_sender(&sc, cap_y);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let child = ts::take_shared_by_id<TraceAnchor>(&sc, child_id);
+        assert!(trace::is_fork(&child), 2);
+        let (pid, at) = trace::forked_from(&child);
+        assert!(pid == parent_id, 3);
+        assert!(at == 40, 4);
+        assert!(trace::entry_count(&child) == 0, 5);
+        assert!(*trace::agent_id(&child) == std::string::utf8(b"child-path-B"), 6);
+        // Sender received a child cap matching the child anchor.
+        assert!(ts::has_most_recent_for_sender<TraceCap>(&sc), 7);
+        ts::return_shared(child);
+    };
+    ts::end(sc);
+}
+
+/// The child cap is the authority for the child; the child accepts its own checkpoints
+/// and remains an independent monotonic chain.
+#[test]
+fun test_forked_child_accepts_own_checkpoints() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"parent2"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let parent = ts::take_shared<TraceAnchor>(&sc);
+        let cap    = ts::take_from_sender<TraceCap>(&sc);
+        let clk    = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::fork(&parent, &cap, 0, std::string::utf8(b"branch"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+        ts::return_shared(parent);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut child   = ts::take_shared<TraceAnchor>(&sc);
+        let child_cap   = ts::take_from_sender<TraceCap>(&sc);
+        let clk         = clock::create_for_testing(ts::ctx(&mut sc));
+        assert!(trace::cap_anchor_id(&child_cap) == trace::anchor_id(&child), 0);
+        trace::checkpoint(&mut child, &child_cap, std::string::utf8(b"c-blob"), 0, 7, root_hash_2(), &clk);
+        assert!(trace::entry_count(&child) == 7, 1);
+        clock::destroy_for_testing(clk);
+        ts::return_shared(child);
+        ts::return_to_sender(&sc, child_cap);
+    };
+    ts::end(sc);
+}
+
+/// fork() with a foreign cap (parent cap from a different anchor) aborts ECapMismatch.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::ECapMismatch)]
+fun test_fork_rejects_foreign_cap() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"fork-A"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, BOB);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"fork-B"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let parent_b = ts::take_shared<TraceAnchor>(&sc); // anchor-B (Bob's)
+        let cap_a    = ts::take_from_sender<TraceCap>(&sc); // Alice's cap (anchor-A)
+        let clk      = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::fork(&parent_b, &cap_a, 0, std::string::utf8(b"x"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+        ts::return_shared(parent_b);
+        ts::return_to_sender(&sc, cap_a);
+    };
+    ts::end(sc);
+}
+
+/// fork() at a seq beyond the parent's head aborts ERollbackBeyondHead.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::ERollbackBeyondHead)]
+fun test_fork_rejects_at_seq_beyond_head() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"fork-head"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut parent = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::checkpoint(&mut parent, &cap, std::string::utf8(b"b"), 0, 10, root_hash_1(), &clk);
+        // Fork at 11 > head 10: abort.
+        trace::fork(&parent, &cap, 11, std::string::utf8(b"x"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+        ts::return_shared(parent);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// rollback_checkpoint() advances the chain (append-only, no truncation) AND records
+/// rolled_back_to_seq on-chain. entry_count only grows.
+#[test]
+fun test_rollback_appends_without_truncation() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"rb-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // Build history to seq 50.
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"b1"), 0, 50, root_hash_1(), &clk);
+        assert!(trace::entry_count(&anchor) == 50, 0);
+        assert!(trace::rolled_back_to_seq(&anchor) == 0, 1);
+
+        // Roll back reasoning to seq 30 while APPENDING new head 51 (never truncates).
+        trace::rollback_checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"b2"), 50, 51, root_hash_2(), 30, &clk,
+        );
+        // Physical chain GREW; it did not shrink to 30.
+        assert!(trace::entry_count(&anchor) == 51, 2);
+        assert!(*trace::latest_blob_id(&anchor) == std::string::utf8(b"b2"), 3);
+        assert!(trace::rolled_back_to_seq(&anchor) == 30, 4);
+
+        // A later rollback overwrites the recorded marker; chain still only grows.
+        trace::rollback_checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"b3"), 51, 60, root_hash_1(), 45, &clk,
+        );
+        assert!(trace::entry_count(&anchor) == 60, 5);
+        assert!(trace::rolled_back_to_seq(&anchor) == 45, 6);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// rollback_checkpoint() keeps ERewind: to_seq < entry_count is rejected (no physical
+/// rewind even when expressing a logical rollback).
+#[test]
+#[expected_failure(abort_code = memtrace::trace::ERewind)]
+fun test_rollback_rejects_physical_rewind() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"rb-rewind"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"b"), 0, 50, root_hash_1(), &clk);
+        // to_seq 40 < head 50: ERewind even though it's a rollback op.
+        trace::rollback_checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"b2"), 50, 40, root_hash_2(), 30, &clk,
+        );
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// rollback to a seq the chain never reached aborts ERollbackBeyondHead.
+#[test]
+#[expected_failure(abort_code = memtrace::trace::ERollbackBeyondHead)]
+fun test_rollback_rejects_beyond_head() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"rb-beyond"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"b"), 0, 20, root_hash_1(), &clk);
+        // rolled_back_to_seq 25 > head 20: abort.
+        trace::rollback_checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"b2"), 20, 30, root_hash_2(), 25, &clk,
+        );
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// The rollback path keeps the EEqualSeqSubstitution guard: an equal-seq call with a
+/// different blob still aborts (a rollback cannot license a silent blob swap).
+#[test]
+#[expected_failure(abort_code = memtrace::trace::EEqualSeqSubstitution)]
+fun test_rollback_rejects_equal_seq_substitution() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"rb-sub"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::checkpoint(&mut anchor, &cap, std::string::utf8(b"blob-1"), 0, 5, root_hash_1(), &clk);
+        // Equal seq 5, different blob, dressed up as a rollback: still EEqualSeqSubstitution.
+        trace::rollback_checkpoint(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-EVIL"), 0, 5, root_hash_1(), 3, &clk,
+        );
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
 /// ECapMismatch for start_session: a cap from a different anchor is rejected.
 /// Strategy: Alice creates anchor-X; Bob creates anchor-Y. Alice's cap_x is used
 /// against anchor-Y, which must abort with ECapMismatch.

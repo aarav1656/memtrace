@@ -1,15 +1,53 @@
 {
   "network": "testnet",
-  "packageId": "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a",
+  "packageId": "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf",
   "packageLineage": {
     "original": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647",
     "v2": "0xb41d7db7cb71124b2172c77623b5ec7f36f184a17893ceef5cfe6a8b1543df73",
     "v3": "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7",
     "v4": "0x81a74ec1c7db86a3f7f204d1479a352d6a35b97a27b900ca0cd479cae91b01ba",
     "v5": "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a",
+    "v6": "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf",
     "upgradeCap": "0xf95a4b5e698129c618702f16313ae15ff310452e80c35406f63a4038f7bf6986",
-    "note": "Sui upgrades preserve the original module address; events/structs that existed at original publish keep the original type (query Checkpoint/AgentRegistered by original id). Make new Move calls against the latest (v5). v3 adds the EEqualSeqSubstitution guard; v4 adds registry::register_anchor + AnchorListed; v5 adds checkpoint_with_ttl + the TtlKey dynamic-field struct + the CheckpointTtl event (Walrus blob end_epoch on-chain). AnchorListed, TtlKey, and CheckpointTtl are NEW types added in upgrades, so they carry the UPGRADED package id, not the original.",
+    "note": "Sui upgrades preserve the original module address; events/structs that existed at original publish keep the original type (query Checkpoint/AgentRegistered by original id). Make new Move calls against the latest (v6). v3 adds the EEqualSeqSubstitution guard; v4 adds registry::register_anchor + AnchorListed; v5 adds checkpoint_with_ttl + the TtlKey dynamic-field struct + the CheckpointTtl event (Walrus blob end_epoch on-chain); v6 adds fork + rollback_checkpoint + the ForkCreated/Rollback events + the ForkedFromKey/RolledBackKey dynamic-field structs (forkable memory). AnchorListed, TtlKey, CheckpointTtl, ForkCreated, and Rollback are NEW types added in upgrades, so they carry the UPGRADED package id, not the original.",
     "eventQueryId": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647"
+  },
+  "forkUpgrade": {
+    "note": "v6: on-chain forkable memory. fork(parent, parent_cap, at_seq, agent_id, clock) creates a brand-new child TraceAnchor (own cap, own monotonic chain) recording lineage (parent_anchor_id, at_seq) in a ForkedFromKey dynamic field on the child plus a ForkCreated event. rollback_checkpoint(...) is an APPEND-ONLY checkpoint carrying rolled_back_to_seq: it never truncates (to_seq still advances exactly like checkpoint), so the no-rewind invariant and the EEqualSeqSubstitution guard remain in force; the semantic undo lives in the Rollback event + RolledBackKey dynamic field. Richer than off-chain operator-trusted fork manifests (e.g. TuskPoint) because the branch/undo tree is reconstructed from on-chain events nobody can silently rewrite. Verified end-to-end on testnet against a dedicated throwaway anchor; the live 24/7 feeders were untouched.",
+    "status": "live",
+    "v6PackageId": "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf",
+    "v6Version": 6,
+    "upgradeCap": "0xf95a4b5e698129c618702f16313ae15ff310452e80c35406f63a4038f7bf6986",
+    "upgradeDigest": "5wczWdmZexR7FxLdiMwRQSw4UVD2hWasK1y9PbRpAVst",
+    "newEntryFunctions": [
+      "memtrace::trace::fork(parent, parent_cap, at_seq, agent_id, clock, ctx)",
+      "memtrace::trace::rollback_checkpoint(anchor, cap, blob_id, from_seq, to_seq, root_hash, rolled_back_to_seq, clock)"
+    ],
+    "newEvents": [
+      "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf::trace::ForkCreated",
+      "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf::trace::Rollback"
+    ],
+    "newDynamicFieldKeys": [
+      "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf::trace::ForkedFromKey",
+      "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf::trace::RolledBackKey"
+    ],
+    "newAbortCode": "ERollbackBeyondHead = 4 (fork at_seq or rolled_back_to_seq beyond the parent/anchor head)",
+    "verification": {
+      "throwawayAnchorId": "0x4553f6304e2ca26771fe7b142c747eabf9381e2ef38d13854edb1d76c7db5224",
+      "throwawayCapId": "0xe2340ee8c680a80d376120191be1dd2816e26a9491c9ae08d35eb9d68aa557bd",
+      "createDigest": "CMrsekzBbT1bsqLPtjGgSXjwSTeCws1zuXqXACxTBr1z",
+      "parentCheckpointToSeq40Digest": "UpAvm7QPDZ5SzZj9h93kxfu3FWbpznmLDtFRPHkWoXK",
+      "forkDigest": "DnAENVtddjaPnk4uLyvdhxXuvQVERKzo7SNmC7PtWS9E",
+      "forkChildAnchorId": "0x4b14277aa0cb4961bf1553ecb855bd38c071dbc9b0a35e00657ab99fc30ce839",
+      "forkChildCapId": "0x70dd5db754a50489ea0d98c82690519157e91565f6525156a2116b7377b9ad40",
+      "forkAtSeq": 40,
+      "rollbackDigest": "ZykH9pnS19RfZhJNF5HWpbNDFag3nfxnLQWFJvVZ4tF",
+      "rollbackToSeq": 51,
+      "rolledBackToSeq": 30,
+      "parentEntryCountAfterRollback": 51,
+      "tamperAttemptDigestlessAbort": "equal-seq blob substitution (blob-EVIL-SWAP at seq 40->51) aborted with EEqualSeqSubstitution (code 3) under v6, confirming the no-substitution invariant survives the upgrade",
+      "verifiedAt": "2026-06-21"
+    }
   },
   "ttlUpgrade": {
     "note": "v5: on-chain Walrus blob TTL (end_epoch) + renewal-aware feeder + BLOB TTL telemetry. checkpoint_with_ttl records the blob's Walrus storage end_epoch in a dynamic field (key type <v5>::trace::TtlKey, value u64) on the anchor and emits a CheckpointTtl event carrying end_epoch. A republish of identical bytes with more storage epochs (same blobId/root, later end_epoch) is accepted on the equal-seq path and advances only the recorded TTL (renewal). Verified end-to-end on testnet against a dedicated throwaway anchor; the live feeders were untouched.",

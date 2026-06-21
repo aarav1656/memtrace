@@ -14,14 +14,15 @@ export const ANCHOR_ID =
 export const PACKAGE_ID =
   "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647";
 
-// Latest published package (v5, 2026-06-21): adds checkpoint_with_ttl + the
-// TtlKey dynamic-field struct + the CheckpointTtl event (on-chain Walrus blob
-// end_epoch). New Move calls (trace::create / checkpoint / checkpoint_with_ttl /
-// registry::register) target this id to run the newest on-chain code.
+// Latest published package (v6, 2026-06-21): adds fork + rollback_checkpoint and
+// the ForkCreated / Rollback events + the ForkedFromKey/RolledBackKey dynamic-field
+// structs (on-chain forkable memory). New Move calls (trace::create / checkpoint /
+// checkpoint_with_ttl / fork / rollback_checkpoint / registry::register) target this
+// id to run the newest on-chain code.
 // Upgrade lineage: original 0xe5f1c042 -> v2 0xb41d7db7 -> v3 0xf181d06a ->
-// v4 0x81a74ec1 -> v5 (this).
+// v4 0x81a74ec1 -> v5 0x26fb2c60 -> v6 (this).
 export const LATEST_PACKAGE_ID =
-  "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a";
+  "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf";
 
 // AgentRegistry shared object (new package)
 export const REGISTRY_ID =
@@ -45,6 +46,15 @@ export const LISTED_EVENT_PACKAGE_ID =
 // CheckpointTtl event query MUST use THIS id (not the original 0xe5f1c042).
 export const TTL_PACKAGE_ID =
   "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a";
+
+// Package id that introduced fork + rollback_checkpoint and the ForkCreated / Rollback
+// events + the ForkedFromKey/RolledBackKey dynamic-field structs (v6, 2026-06-21). Like
+// AnchorListed and CheckpointTtl, these are NEW event/struct types added in the upgrade,
+// so they carry the upgraded (v6) package id, not the original 0xe5f1c042. The fork-tree
+// view MUST query ForkCreated and Rollback under THIS id (querying the original matches
+// zero events). The ForkedFromKey / RolledBackKey dynamic-field type tags also use this id.
+export const FORK_PACKAGE_ID =
+  "0x80fc153b48e62655c2ca6d42b3c2ea86c5fdd14f00c674d4b776ea547fcfd7cf";
 
 export const SUI_NETWORK = "testnet";
 

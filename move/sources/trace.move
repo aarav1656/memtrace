@@ -298,3 +298,211 @@ public fun latest_blob_id(a: &TraceAnchor): &String { &a.latest_blob_id }
 public fun session_count(a: &TraceAnchor): u64 { a.session_count }
 public fun created_ms(a: &TraceAnchor): u64 { a.created_ms }
 public fun cap_anchor_id(c: &TraceCap): ID { c.anchor_id }
+
+// ---- Branching / forkable memory (fork + append-only rollback), added in v6 ----
+//
+// MemTrace's anchor is strictly linear and monotonic (the no-rewind / no-substitution
+// invariants are the whole tamper-evidence story and must NOT be weakened). To support
+// agent workflows that "explore path B from seq 40, then roll back", v6 adds two
+// ON-CHAIN, event-backed operations that layer a fork TREE on top of the linear anchors
+// WITHOUT mutating any existing struct field or public signature (Sui `compatible`
+// upgrade policy forbids that). Everything new is carried in dynamic fields + new events:
+//
+//   - fork(parent, parent_cap, at_seq, agent_id, clock): creates a BRAND-NEW child
+//     TraceAnchor (its own cap, its own monotonic chain) and records the lineage
+//     (parent_anchor_id, at_seq) in a `ForkedFromKey` dynamic field on the child, plus a
+//     `ForkCreated` event. The child starts at entry_count 0: forking does not copy or
+//     rewrite the parent; it just records "this chain branched off parent@at_seq". The
+//     parent is read-only here (cap proves the forker controls the parent, but the parent
+//     is never mutated, so its no-rewind invariant is untouched).
+//
+//   - rollback_checkpoint(...): an APPEND-ONLY checkpoint that additionally records
+//     `rolled_back_to_seq` (the logical seq the agent is reverting its reasoning to). It
+//     NEVER truncates entry_count; to_seq must still advance past the head exactly like a
+//     normal checkpoint, so EEqualSeqSubstitution / ERewind remain in force. The rollback
+//     is expressed as new forward history that says "from here on, treat seq>rolled_back_to_seq
+//     as abandoned", not as a deletion. The semantic undo lives in the event + dynamic
+//     field; the physical chain only ever grows.
+
+/// Dynamic-field key under which a child anchor's fork lineage is stored.
+public struct ForkedFromKey has copy, drop, store {}
+
+/// Lineage record stored under ForkedFromKey on a forked child anchor.
+public struct ForkedFrom has copy, drop, store {
+    parent_anchor_id: ID,
+    at_seq: u64,
+}
+
+/// Dynamic-field key under which an anchor's latest rolled_back_to_seq is stored.
+public struct RolledBackKey has copy, drop, store {}
+
+/// Emitted by fork(). Lets the web/SDK render the fork tree: child branched from
+/// parent_anchor_id at at_seq.
+public struct ForkCreated has copy, drop {
+    parent_anchor_id: ID,
+    child_anchor_id: ID,
+    /// Parent entry seq the child branched from.
+    at_seq: u64,
+    agent_id: String,
+    ts: u64,
+}
+
+/// Emitted by rollback_checkpoint(). Same commitment as Checkpoint plus the logical
+/// seq the agent rolled its reasoning back to. entry_count still only advances; this
+/// event records the semantic undo without any physical truncation.
+public struct Rollback has copy, drop {
+    anchor_id: ID,
+    blob_id: String,
+    from_seq: u64,
+    to_seq: u64,
+    root_hash: vector<u8>,
+    /// The logical seq the agent reverted to. Must be <= the pre-call entry_count
+    /// (you cannot roll back to a future you never reached).
+    rolled_back_to_seq: u64,
+    session: u64,
+    ts: u64,
+}
+
+/// rolled_back_to_seq is greater than the anchor's current entry_count (cannot roll
+/// back to a seq the chain never reached).
+const ERollbackBeyondHead: u64 = 4;
+
+/// Create a child TraceAnchor forked from `parent` at `at_seq`. The caller must hold
+/// the parent's TraceCap (proving control of the branch point); the parent is NOT
+/// mutated. The child is a fresh, independent, monotonic anchor whose lineage to the
+/// parent is recorded on-chain (ForkedFromKey dynamic field + ForkCreated event). The
+/// child's TraceCap is transferred to the sender.
+///
+/// at_seq must be <= the parent's current entry_count (you can only branch from history
+/// that exists), enforced with ERollbackBeyondHead (same "no branching from a seq the
+/// chain never reached" family as rollback).
+#[allow(lint(self_transfer))]
+public fun fork(
+    parent: &TraceAnchor,
+    parent_cap: &TraceCap,
+    at_seq: u64,
+    agent_id: String,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    assert!(parent_cap.anchor_id == object::uid_to_inner(&parent.id), ECapMismatch);
+    assert!(at_seq <= parent.entry_count, ERollbackBeyondHead);
+
+    let parent_id = object::uid_to_inner(&parent.id);
+
+    let child_uid = object::new(ctx);
+    let child_id = object::uid_to_inner(&child_uid);
+
+    let mut child = TraceAnchor {
+        id: child_uid,
+        owner: ctx.sender(),
+        agent_id,
+        entry_count: 0,
+        root_hash: vector[],
+        latest_blob_id: std::string::utf8(b""),
+        session_count: 0,
+        created_ms: clock.timestamp_ms(),
+    };
+    df::add(
+        &mut child.id,
+        ForkedFromKey {},
+        ForkedFrom { parent_anchor_id: parent_id, at_seq },
+    );
+
+    let child_agent = *&child.agent_id;
+    transfer::share_object(child);
+
+    let cap = TraceCap {
+        id: object::new(ctx),
+        anchor_id: child_id,
+    };
+    transfer::transfer(cap, ctx.sender());
+
+    event::emit(ForkCreated {
+        parent_anchor_id: parent_id,
+        child_anchor_id: child_id,
+        at_seq,
+        agent_id: child_agent,
+        ts: clock.timestamp_ms(),
+    });
+}
+
+/// Append-only rollback. Behaves exactly like checkpoint() for the linear chain (same
+/// cap-match, monotonic to_seq, 32-byte root, equal-seq substitution guards) and ALSO
+/// records `rolled_back_to_seq` (the logical seq the agent is reverting to) in a
+/// RolledBackKey dynamic field and a Rollback event. It never truncates: entry_count
+/// only advances. rolled_back_to_seq must be <= the pre-call entry_count.
+public fun rollback_checkpoint(
+    anchor: &mut TraceAnchor,
+    cap: &TraceCap,
+    blob_id: String,
+    from_seq: u64,
+    to_seq: u64,
+    root_hash: vector<u8>,
+    rolled_back_to_seq: u64,
+    clock: &Clock,
+) {
+    assert!(cap.anchor_id == object::uid_to_inner(&anchor.id), ECapMismatch);
+    assert!(to_seq >= anchor.entry_count, ERewind);
+    assert!(root_hash.length() == 32, EBadHashLength);
+    // Cannot roll back to a seq the chain never reached.
+    assert!(rolled_back_to_seq <= anchor.entry_count, ERollbackBeyondHead);
+
+    if (to_seq == anchor.entry_count && anchor.entry_count > 0) {
+        // Idempotent-retry path: identical commitment required, no advance.
+        assert!(blob_id == anchor.latest_blob_id, EEqualSeqSubstitution);
+        assert!(root_hash == anchor.root_hash, EEqualSeqSubstitution);
+    } else {
+        anchor.entry_count = to_seq;
+        anchor.root_hash = root_hash;
+        anchor.latest_blob_id = blob_id;
+    };
+
+    set_rolled_back_to(anchor, rolled_back_to_seq);
+
+    event::emit(Rollback {
+        anchor_id: cap.anchor_id,
+        blob_id: anchor.latest_blob_id,
+        from_seq,
+        to_seq,
+        root_hash: anchor.root_hash,
+        rolled_back_to_seq,
+        session: anchor.session_count,
+        ts: clock.timestamp_ms(),
+    });
+}
+
+/// Record the anchor's latest rolled_back_to seq (overwrite; the newest rollback wins).
+fun set_rolled_back_to(anchor: &mut TraceAnchor, seq: u64) {
+    if (df::exists_(&anchor.id, RolledBackKey {})) {
+        let slot: &mut u64 = df::borrow_mut(&mut anchor.id, RolledBackKey {});
+        *slot = seq;
+    } else {
+        df::add(&mut anchor.id, RolledBackKey {}, seq);
+    }
+}
+
+// ---- fork / rollback read-only accessors ----
+
+/// True if this anchor was created via fork() (carries lineage to a parent).
+public fun is_fork(a: &TraceAnchor): bool {
+    df::exists_(&a.id, ForkedFromKey {})
+}
+
+/// The (parent_anchor_id, at_seq) this anchor forked from. Aborts if not a fork;
+/// guard with is_fork() first.
+public fun forked_from(a: &TraceAnchor): (ID, u64) {
+    let ff: &ForkedFrom = df::borrow(&a.id, ForkedFromKey {});
+    (ff.parent_anchor_id, ff.at_seq)
+}
+
+/// The anchor's latest rolled_back_to seq. 0 if no rollback has been recorded (which is
+/// indistinguishable from a rollback to seq 0; callers that need to disambiguate should
+/// read the Rollback event tail).
+public fun rolled_back_to_seq(a: &TraceAnchor): u64 {
+    if (df::exists_(&a.id, RolledBackKey {})) {
+        *df::borrow<RolledBackKey, u64>(&a.id, RolledBackKey {})
+    } else {
+        0
+    }
+}

@@ -22,6 +22,7 @@ import type { AnchorSummary, AnchorState } from "../lib/sui";
 import { verifyChain, verifyChainWithRoot, computeReputation } from "@memtrace/core";
 import type { TraceEntry, ReputationResult } from "@memtrace/core";
 import { suiscanObjectUrl } from "../lib/constants";
+import ForkTreePanel from "./ForkTreePanel";
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -554,6 +555,9 @@ export default function AgentsPage() {
             </motion.div>
           </div>
         )}
+
+        {/* On-chain forkable-memory tree (fork + append-only rollback events) */}
+        <ForkTreePanel />
 
         {/* Legend */}
         <div className="mt-6 space-y-2">

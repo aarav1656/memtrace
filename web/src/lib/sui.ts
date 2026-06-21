@@ -4,7 +4,7 @@
  * Retries to handle testnet indexer lag (KNOWN-RPC-ISSUES.md #1).
  */
 
-import { ANCHOR_ID, PACKAGE_ID, LISTED_EVENT_PACKAGE_ID, TTL_PACKAGE_ID, REGISTRY_ID, SUI_RPC, MAX_EVENTS_PAGE } from "./constants";
+import { ANCHOR_ID, PACKAGE_ID, LISTED_EVENT_PACKAGE_ID, TTL_PACKAGE_ID, FORK_PACKAGE_ID, REGISTRY_ID, SUI_RPC, MAX_EVENTS_PAGE } from "./constants";
 
 export interface AnchorState {
   anchorId: string;
@@ -548,4 +548,159 @@ export interface VerifyResult {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ---- Forkable memory: fork tree + rollback markers (v6) ----
+
+/** One ForkCreated event: a child anchor branched from a parent at a seq. */
+export interface ForkEdge {
+  parentAnchorId: string;
+  childAnchorId: string;
+  atSeq: number;
+  agentId: string;
+  ts: number;
+}
+
+/** One Rollback event: an append-only checkpoint that reverted reasoning to a seq. */
+export interface RollbackMark {
+  anchorId: string;
+  blobId: string;
+  fromSeq: number;
+  toSeq: number;
+  rolledBackToSeq: number;
+  ts: number;
+}
+
+function norm0x(s: unknown): string {
+  let v = String(s ?? "");
+  if (v && !v.startsWith("0x")) v = `0x${v}`;
+  return v.toLowerCase();
+}
+
+/**
+ * Query ForkCreated events. Each event is one parent->child edge of the fork tree,
+ * recorded ON-CHAIN (unlike off-chain operator-trusted fork manifests). Queried under
+ * FORK_PACKAGE_ID (the v6 package that introduced this event type): ForkCreated did not
+ * exist at original publish, so its events are emitted under the upgraded package id.
+ * Degrades gracefully: returns [] on any RPC error.
+ */
+export async function queryForkEdges(limit = 200): Promise<ForkEdge[]> {
+  try {
+    const result = (await rpc("suix_queryEvents", [
+      { MoveEventType: `${FORK_PACKAGE_ID}::trace::ForkCreated` },
+      null,
+      limit,
+      false,
+    ])) as { data?: Array<{ parsedJson?: Record<string, unknown>; timestampMs?: string }> };
+    if (!result?.data) return [];
+    const edges: ForkEdge[] = [];
+    for (const ev of result.data) {
+      const f = ev.parsedJson;
+      if (!f) continue;
+      edges.push({
+        parentAnchorId: norm0x(f["parent_anchor_id"]),
+        childAnchorId: norm0x(f["child_anchor_id"]),
+        atSeq: Number(f["at_seq"] ?? 0),
+        agentId: String(f["agent_id"] ?? ""),
+        ts: Number(f["ts"] ?? ev.timestampMs ?? 0),
+      });
+    }
+    return edges;
+  } catch (err) {
+    console.error("[sui] queryForkEdges failed:", err);
+    return [];
+  }
+}
+
+/**
+ * Query Rollback events: append-only checkpoints that carry rolled_back_to_seq. These
+ * NEVER truncate the chain (to_seq still advances); they record a semantic undo on-chain.
+ * Queried under FORK_PACKAGE_ID (v6). Degrades gracefully: returns [] on any RPC error.
+ */
+export async function queryRollbackMarks(limit = 200): Promise<RollbackMark[]> {
+  try {
+    const result = (await rpc("suix_queryEvents", [
+      { MoveEventType: `${FORK_PACKAGE_ID}::trace::Rollback` },
+      null,
+      limit,
+      false,
+    ])) as { data?: Array<{ parsedJson?: Record<string, unknown>; timestampMs?: string }> };
+    if (!result?.data) return [];
+    const marks: RollbackMark[] = [];
+    for (const ev of result.data) {
+      const f = ev.parsedJson;
+      if (!f) continue;
+      marks.push({
+        anchorId: norm0x(f["anchor_id"]),
+        blobId: String(f["blob_id"] ?? ""),
+        fromSeq: Number(f["from_seq"] ?? 0),
+        toSeq: Number(f["to_seq"] ?? 0),
+        rolledBackToSeq: Number(f["rolled_back_to_seq"] ?? 0),
+        ts: Number(f["ts"] ?? ev.timestampMs ?? 0),
+      });
+    }
+    return marks;
+  } catch (err) {
+    console.error("[sui] queryRollbackMarks failed:", err);
+    return [];
+  }
+}
+
+/** A node in the rendered fork tree. */
+export interface ForkTreeNode {
+  anchorId: string;
+  /** Parent seq this node forked from (undefined for roots). */
+  atSeq?: number;
+  agentId: string;
+  /** Number of on-chain rollbacks recorded against this anchor. */
+  rollbackCount: number;
+  /** Latest rolled_back_to_seq across this anchor's Rollback events, or undefined. */
+  lastRolledBackTo?: number;
+  children: ForkTreeNode[];
+}
+
+/**
+ * Build a fork forest from on-chain ForkCreated + Rollback events. Returns the root
+ * nodes (anchors that are not themselves a fork child within this event set). Each node
+ * is annotated with how many times it was rolled back. Pure: no I/O.
+ */
+export function buildForkForest(edges: ForkEdge[], marks: RollbackMark[]): ForkTreeNode[] {
+  const rbCount = new Map<string, number>();
+  const rbLast = new Map<string, { seq: number; ts: number }>();
+  for (const m of marks) {
+    rbCount.set(m.anchorId, (rbCount.get(m.anchorId) ?? 0) + 1);
+    const prev = rbLast.get(m.anchorId);
+    if (!prev || m.ts >= prev.ts) rbLast.set(m.anchorId, { seq: m.rolledBackToSeq, ts: m.ts });
+  }
+
+  const node = (anchorId: string, atSeq: number | undefined, agentId: string): ForkTreeNode => ({
+    anchorId,
+    atSeq,
+    agentId,
+    rollbackCount: rbCount.get(anchorId) ?? 0,
+    lastRolledBackTo: rbLast.get(anchorId)?.seq,
+    children: [],
+  });
+
+  const nodes = new Map<string, ForkTreeNode>();
+  const childIds = new Set<string>();
+
+  const ensure = (id: string, agentId = "") => {
+    let n = nodes.get(id);
+    if (!n) { n = node(id, undefined, agentId); nodes.set(id, n); }
+    else if (agentId && !n.agentId) n.agentId = agentId;
+    return n;
+  };
+
+  for (const e of edges) {
+    const parent = ensure(e.parentAnchorId);
+    const child = ensure(e.childAnchorId, e.agentId);
+    child.atSeq = e.atSeq;
+    if (!parent.children.some((c) => c.anchorId === child.anchorId)) parent.children.push(child);
+    childIds.add(e.childAnchorId);
+  }
+
+  const roots: ForkTreeNode[] = [];
+  for (const [id, n] of nodes) if (!childIds.has(id)) roots.push(n);
+  return roots;
 }
