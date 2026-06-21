@@ -4,6 +4,195 @@
 
 > Your agent remembers every decision it ever made, proves its history was never rewritten, and survives death.
 
+MemTrace is a memory layer plus debugging toolchain for autonomous agents. Every decision an agent makes is appended to a tamper-evident, hash-chained JSONL log, published to Walrus, and anchored on Sui through a checkpoint object. A crashed or migrated agent resumes from its last checkpoint with full context. A developer inspects, diffs, verifies, and replays any agent's entire decision history with one CLI. Distilled facts flow into MemWal for semantic recall, so the agent does not just survive restarts, it gets smarter across sessions.
+
+Think `git log` + `git fsck` + crash recovery, for agent memory.
+
+## 2. Problem (verbatim track alignment)
+
+Agents are stateless and fragmented, lose context across sessions, and cannot share knowledge across tools. The brief asks for:
+
+1. Persistent data and file access using Walrus. **MemTrace: trace segments and checkpoints are Walrus blobs.**
+2. Integrations and tooling that help developers adopt Walrus or MemWal in agentic systems. **MemTrace: TypeScript SDK, CLI, Vercel AI SDK adapter, MemWal integration.**
+3. Long-running workflows with state over time (research, trading, monitoring). **MemTrace: flagship demo is a trading agent (Leash) running 24/7 with persistent decision logs.**
+4. Multi-agent coordination. **MemTrace: agent handoff, a fresh agent on a different machine resumes another agent's trace.**
+5. Developer tools to inspect, debug, and manage agent memory on Walrus. **MemTrace: `memtrace log / show / diff / verify / replay` and the web timeline.**
+
+## 3. Users
+
+### Persona A: agent operator (primary)
+Maya runs a DeFi trading agent overnight (the Leash persona). Her agent dies at 3am from an RPC timeout. Today: it restarts blind, re-derives state from scratch, sometimes double-enters a position. With MemTrace: it resumes from the last checkpoint, knows its open position, its last nonce, what it tried and why, and continues. In the morning Maya scrubs the replay timeline like a flight recorder.
+
+### Persona B: agent developer (tooling buyer)
+Dev builds agents on the Vercel AI SDK or a custom loop. Debugging "why did my agent do X at step 412" today means grepping ephemeral stdout. With MemTrace: `memtrace show 412` prints the decision, its inputs, and its hash-chain proof; `memtrace diff session-3 session-4` shows where two runs diverged.
+
+### Persona C: auditor / counterparty
+Anyone holding the blob ID can fetch the trace from any Walrus aggregator and run `memtrace verify`, which recomputes the hash chain and compares the root against the on-chain anchor. No cooperation from the agent operator needed. This is the verifiability axis no centralized memory product (Mem0, Zep, LangMem) can offer.
+
+## 4. Product surface
+
+Five deliverables, one monorepo:
+
+| # | Deliverable | Package | Description |
+|---|-------------|---------|-------------|
+| 1 | Move package | `move/` | `TraceAnchor` shared object, `TraceCap`, `checkpoint()` entry fn, events |
+| 2 | TypeScript SDK | `sdk/` (`@memtrace/core`) | append, checkpoint, resume, verify, MemWal bridge |
+| 3 | CLI | `cli/` (`memtrace`) | init, log, show, diff, verify, replay, resume, recall |
+| 4 | Adapters | `adapters/` | `withMemTrace()` for Vercel AI SDK; Leash relay adapter |
+| 5 | Web replay | `web/` | session timeline, scrubber, blob explorer links, live anchor state |
+
+### 4.1 Trace data model (the core spec, everything depends on this)
+
+A **trace** is an append-only sequence of **entries**. An entry:
+
+```jsonc
+{
+  "seq": 412,                  // monotonic, gapless, starts at 0
+  "ts": 1718064000123,         // unix ms
+  "session": "s-7",            // increments on each process boot
+  "kind": "decision",          // decision | observation | action | error | state | handoff | artifact
+  "body": { ... },             // agent-defined payload, JSON
+  "prev": "ab3f…",             // hex blake2b-256 hash of previous entry (32 bytes), genesis = 0x00*32
+  "hash": "9c1e…"              // blake2b-256 over canonical-JSON(entry without `hash`)
+}
+```
+
+Canonical JSON: sorted keys, no whitespace, UTF-8. The hash chain makes any retroactive edit detectable: change entry N and every hash from N forward breaks against the anchored root.
+
+A **segment** is a JSONL file of entries `[from_seq .. to_seq]`, published as one Walrus blob. A **checkpoint** additionally embeds a compact `state` entry (agent-defined resume snapshot: open positions, cursors, strategy params) so resume does not require replaying the full history.
+
+#### Semantic body conventions (UI renders these richly; hashing unchanged)
+
+Agents SHOULD shape bodies as follows; unknown shapes degrade gracefully to raw JSON:
+
+- `decision`: `{ action: string, reason: string, confidence?: number (0-1), inputs?: object, alternatives?: string[] }`
+- `observation`: `{ source: string, data: object, summary?: string }`
+- `action`: `{ action: string, target?: string, params?: object, result?: "ok"|"failed", detail?: string }`
+- `error`: `{ message: string, scope?: string, recoverable?: boolean }`
+- `state`: agent-defined resume snapshot (free-form)
+
+#### Artifact kind body convention (ArtifactChain, ROADMAP-V2 item 6)
+
+Entries with `"kind": "artifact"` record a Walrus blob that was either produced or consumed by this pipeline stage. The body schema:
+
+```jsonc
+{
+  "role": "input",                   // "input" = consumed by this stage; "output" = produced
+  "blobId": "tZXVx…",               // Walrus blob ID (base64url, RFC 4648 no padding)
+  "contentHash": "2cf24d…",          // hex sha256 of blob bytes (64 chars, 32 bytes)
+  "producedByAnchor": "0xabcd…",     // optional: anchor that produced this blob
+  "producedBySeq": 5,                // optional: seq of the output artifact entry in that anchor
+  "label": "sui-price-history"       // optional: human-readable name
+}
+```
+
+Hash algorithm note: `contentHash` uses sha256 (not blake2b-256) because it is applied to arbitrary blob bytes rather than canonical entry JSON. The chain hash linking entries together remains blake2b-256 as frozen in the spec above. Adding the `artifact` kind to the `EntryKind` union is a TypeScript type change only and does NOT affect the chain hash computation; golden fixture vectors are unchanged.
+
+`logArtifact(session, walrusCfg, opts)` in `@memtrace/core`:
+- If `opts.bytes` is given: publishes bytes to Walrus, computes `contentHash` from those same bytes, appends the entry.
+- If `opts.blobId` is given: fetches the blob from the Walrus aggregator and computes `contentHash` from the fetched bytes before appending. No unverified claims enter the trace.
+
+`memtrace lineage [--anchor X]`:
+- Walks the target anchor's artifact entries.
+- For each `input` entry with `producedByAnchor`/`producedBySeq`, recursively fetches that anchor's trace and resolves the referenced output entry.
+- Verified edge: `blobId` and `contentHash` match between producer and consumer.
+- Broken edge: any mismatch, printed in red; exit 1.
+- Prints an ASCII DAG of stage anchors as nodes and blob edges as arrows with hash-match status.
+- `--json` emits the full graph object.
+
+Honest claim: lineage verification proves blob identity across pipeline stages. It does NOT prove that the blob contents are semantically correct, complete, or that the agent made good decisions.
+
+### 4.2 Move package (`memtrace::trace`)
+
+```move
+public struct TraceAnchor has key {
+    id: UID,
+    owner: address,
+    agent_id: String,           // human label, e.g. "leash-relay-mainnet"
+    entry_count: u64,           // floor: checkpoints may not anchor beyond reality backwards
+    root_hash: vector<u8>,      // hash of latest entry covered by latest checkpoint
+    latest_blob_id: String,     // Walrus blob id (u256 base36 string form)
+    session_count: u64,
+    created_ms: u64,
+}
+
+public struct TraceCap has key, store { id: UID, anchor_id: ID }
+```
+
+Entry functions:
+
+- `create(agent_id, ctx)`: shares a `TraceAnchor`, transfers `TraceCap` to sender.
+- `checkpoint(anchor, cap, blob_id, to_seq, root_hash, clock)`: asserts cap matches anchor, asserts `to_seq >= anchor.entry_count` (monotonic, no rewinds), updates anchor, emits `Checkpoint` event.
+- `start_session(anchor, cap, clock)`: bumps `session_count`, emits `SessionStart`.
+
+Events: `Checkpoint { anchor_id, blob_id, from_seq, to_seq, root_hash, session, ts }`, `SessionStart { anchor_id, session, ts }`.
+
+Design rules carried over from the Leash audit discipline: no admin override anywhere, cap is the only write authority, all asserts have named error codes, negative tests for every abort path.
+
+### 4.3 SDK (`@memtrace/core`)
+
+```ts
+const trace = await MemTrace.open({
+  suiNetwork: "testnet",
+  anchorId: "0x…",            // or create() for a new agent
+  capId: "0x…",
+  signer,                      // Ed25519Keypair for checkpoint txs
+  walrus: { publisherUrl, aggregatorUrl, epochs: 5 },
+  memwal: {                    // optional semantic layer
+    key, accountId, namespace: "leash-maya",
+  },
+});
+
+trace.append({ kind: "decision", body: {...} });   // sync, local buffer, hash-chained
+await trace.checkpoint();                           // segment -> Walrus, anchor tx -> Sui
+const resumed = await MemTrace.resume({ anchorId, aggregatorUrl });
+// resumed.state    -> last `state` entry body
+// resumed.tail(n)  -> last n entries
+// resumed.verify() -> recompute chain vs on-chain root, throws on mismatch
+await trace.remember("BTC range strategy loses money when funding flips negative");
+const ctx = await trace.recall("what did I learn about funding rates?");
+```
+
+Behavior requirements:
+
+- `append` never blocks the agent loop (in-memory buffer plus local JSONL spill file for crash safety between checkpoints).
+- `checkpoint` is atomic from the caller's view: Walrus publish first, then anchor tx; if the anchor tx fails the segment is retried next cycle (idempotent, same `to_seq`).
+- Auto-checkpoint timer (`intervalMs`, default 300_000) plus size trigger (default 500 entries).
+- `resume` requires only public data: anchor object read plus aggregator fetch. No keys needed to read a plaintext trace; Seal-gated traces need the policy key (P1).
+- MemWal bridge: `remember/recall` proxy to `@mysten-incubation/memwal` (`MemWal.create({ key, accountId, serverUrl?, namespace? })`, `rememberAndWait`, `recall({ query, limit, namespace, maxDistance })`). `analyze()` for fact extraction from raw decision text is P1.
+
+### 4.4 CLI (`memtrace`)
+
+| Command | Does |
+|---------|------|
+| `memtrace init --agent-id leash-1` | create anchor + cap on-chain, write `.memtrace.json` |
+| `memtrace log [--anchor 0x..]` | git-log style: one line per entry, seq, ts, kind, summary |
+| `memtrace show <seq>` | full entry, body pretty-printed, hash + prev shown |
+| `memtrace verify` | fetch all segments, recompute chain, compare root vs anchor; exit 0/1 |
+| `memtrace diff <sessionA> <sessionB>` | first divergent seq plus side-by-side entries |
+| `memtrace replay [--speed 10x]` | terminal playback of the timeline |
+| `memtrace resume` | print latest checkpoint state JSON (for shell-scripted agents) |
+| `memtrace recall "<query>"` | MemWal semantic search within the agent namespace |
+| `memtrace checkpoint --stdin` | append JSONL from stdin then checkpoint (language-agnostic escape hatch: any Python/Rust agent can integrate via pipe) |
+
+JSON output mode (`--json`) on every command. The CLI is the demo for the developer-tooling judging axis; it must feel like git.
+
+### 4.5 Adapters
+
+**`withMemTrace(model, opts)`** (mirrors MemWal's `withMemWal` shape): wraps a Vercel AI SDK model; every generate call logs `observation` (prompt) and `decision` (completion) entries automatically. Recall-context injection (inject MemWal recall results as a system message before the prompt) arrives with the MemWal bridge (P1). This is the 10-minute integration story for any AI SDK app.
+
+**Leash adapter** (`adapters/leash`): subscribes to the Leash relay cycle, maps each policy check, order, fill, and rejection to MemTrace entries. The Leash on-chain `ActivityLog.count` cross-references the MemTrace `seq`, two independent proof systems agreeing. This adapter is how the dual-track story stays honest: Leash submits to Agentic Web on its own merits, MemTrace submits to Walrus with Leash as its first production user.
+
+### 4.6 Web replay (`web/`, Next.js, Vercel)
+
+Single page, three panels:
+
+1. **Anchor header:** agent id, entry count, session count, latest blob ID linking to the Walrus aggregator URL, root hash, link to Sui explorer object.
+2. **Timeline scrubber:** horizontal session-segmented track; drag to any point; entries stream below; kind-colored (decision blue, action green, error red, handoff purple). Live mode tails the latest segment.
+3. **Verify button:** runs chain verification in the browser, animates green checkmarks down the chain, red X with diff on tamper. Judges click this themselves.
+
+No wallet needed to view (read-only public data). Wallet connect only for `create`/`checkpoint` demo actions.
+
 ## Advanced features (verified on testnet)
 
 These features were built in competitive waves after analyzing rival Walrus-track entries. Every proof is independently verifiable on Sui testnet or a live Walrus aggregator.
@@ -80,7 +269,7 @@ Package upgrade lineage: original `0xe5f1c042` -> v2 `0xb41d7db7` -> v3 `0xf181d
 You do not need an account, a wallet, env vars, or the operator's permission:
 
 ```bash
-git clone <this repo> && cd memtrace
+git clone  && cd memtrace
 pnpm install --ignore-scripts && pnpm -r build
 
 node cli/dist/index.js verify \
