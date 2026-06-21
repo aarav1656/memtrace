@@ -32,10 +32,12 @@ import type { TraceEntry, EntryKind } from "./chain.js";
 
 export { verifyChain, verifyChainWithRoot, computeEntryHash, canonicalJson, buildEntry, GENESIS_PREV, blake2b256Hex, blake2b256HexFromBytes } from "./chain.js";
 export type { TraceEntry, EntryKind, VerifyResult } from "./chain.js";
-export { walrusPublish, walrusFetch, walrusFetchText } from "./walrus.js";
-export type { WalrusConfig } from "./walrus.js";
-export { readAnchor, submitCheckpoint, submitStartSession, queryCheckpointEvents, queryAllCheckpointEvents, makeSuiClient } from "./anchor.js";
+export { walrusPublish, walrusPublishWithTtl, walrusFetch, walrusFetchText } from "./walrus.js";
+export type { WalrusConfig, WalrusPublishResult } from "./walrus.js";
+export { readAnchor, submitCheckpoint, submitCheckpointWithTtl, readAnchorEndEpoch, submitStartSession, queryCheckpointEvents, queryAllCheckpointEvents, makeSuiClient, readWalrusEpoch } from "./anchor.js";
 export type { AnchorConfig, AnchorState, CheckpointEvent } from "./anchor.js";
+export { renewIfNeeded } from "./renew.js";
+export type { RenewConfig, RenewResult } from "./renew.js";
 export { resumeTrace } from "./resume.js";
 export type { ResumeResult } from "./resume.js";
 export { TraceSession, readSpillFile } from "./trace.js";

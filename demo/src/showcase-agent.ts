@@ -22,7 +22,7 @@ import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { MemTrace, MemWalBridge } from "@memtrace/core";
-import { loadSignerFromKeystore } from "@memtrace/core";
+import { loadSignerFromKeystore, renewIfNeeded } from "@memtrace/core";
 import { SuiClient, getFullnodeUrl } from "@mysten/sui/client";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 
@@ -376,6 +376,7 @@ async function main(): Promise<void> {
   }
 
   const suiRpcUrl = `https://fullnode.${network}.sui.io:443`;
+  const suiClient = new SuiClient({ url: getFullnodeUrl(network) });
 
   // MemWal bridge: mirror every checkpoint into Walrus Memory on the LIVE path.
   // fromEnv() returns null unless MEMWAL_KEY + MEMWAL_ACCOUNT_ID are both set,
@@ -406,6 +407,29 @@ async function main(): Promise<void> {
   });
 
   console.log("[showcase-agent] session open; entering market-watch loop...");
+
+  // Renewal-aware config: keep the on-chain head blob alive by republishing the
+  // same bytes (same blobId/root, later end_epoch) before its Walrus TTL expires.
+  // Every forward checkpoint already stores fresh bytes with `epochs` ahead, so the
+  // head is normally fresh; this is the explicit safety net for an idle head.
+  const renewCfg = {
+    anchorCfg: {
+      network,
+      packageId,
+      anchorId,
+      capId,
+      signer,
+    },
+    walrusCfg: {
+      publisherUrl: process.env["WALRUS_PUBLISHER"] ?? "https://publisher.walrus-testnet.walrus.space",
+      aggregatorUrl: process.env["WALRUS_AGGREGATOR"] ?? "https://aggregator.walrus-testnet.walrus.space",
+      epochs: Number(process.env["WALRUS_EPOCHS"] ?? "15"),
+    },
+    suiClient,
+    thresholdEpochs: Number(process.env["WALRUS_RENEW_THRESHOLD"] ?? "3"),
+  };
+  // Check TTL roughly every 30 cycles (~30 min); cheap when not near expiry.
+  const RENEW_EVERY_CYCLES = Number(process.env["WALRUS_RENEW_EVERY_CYCLES"] ?? "30");
 
   // Strategy state
   const stratState = emptyState();
@@ -546,6 +570,24 @@ async function main(): Promise<void> {
       });
       lastStateCheckpoint = now;
       console.log(`[showcase-agent] state snapshot saved (cycle ${cycleCount})`);
+    }
+
+    // 6. Periodic Walrus TTL renewal check: keep the on-chain head blob alive.
+    if (cycleCount % RENEW_EVERY_CYCLES === 0) {
+      try {
+        const r = await renewIfNeeded(renewCfg);
+        if (r.status === "renewed") {
+          console.log(
+            `[showcase-agent] BLOB TTL renewed: end_epoch ${r.endEpoch} -> ${r.newEndEpoch} (cur ${r.currentEpoch}) digest=${r.digest}`
+          );
+        } else {
+          console.log(
+            `[showcase-agent] BLOB TTL ${r.status}: end=${r.endEpoch} cur=${r.currentEpoch} ${r.reason ?? ""}`
+          );
+        }
+      } catch (err) {
+        console.error("[showcase-agent] TTL renewal check failed (non-fatal):", String(err));
+      }
     }
 
     // Wait ~60s before next cycle (jittered slightly to avoid hitting rate limits in lockstep)

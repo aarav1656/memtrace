@@ -20,8 +20,8 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } fr
 import { dirname } from "path";
 import type { TraceEntry, EntryKind } from "./chain.js";
 import { buildEntry, GENESIS_PREV } from "./chain.js";
-import { walrusPublish, type WalrusConfig } from "./walrus.js";
-import { submitCheckpoint, type AnchorConfig } from "./anchor.js";
+import { walrusPublishWithTtl, type WalrusConfig } from "./walrus.js";
+import { submitCheckpoint, submitCheckpointWithTtl, type AnchorConfig } from "./anchor.js";
 import type { SuiClient } from "@mysten/sui/client";
 import type { SealClient } from "@mysten/seal";
 import {
@@ -275,20 +275,37 @@ export class TraceSession {
       console.log(
         `[trace] WALRUS_PUT_STARTED seqs=${fromSeq}..${segment[segment.length - 1].seq} bytes=${walrusPayload.length} encrypted=${encrypted}`
       );
-      const blobId = await walrusPublish(this.cfg.walrusCfg, walrusPayload);
+      const { blobId, endEpoch } = await walrusPublishWithTtl(
+        this.cfg.walrusCfg,
+        walrusPayload
+      );
       console.log(
-        `[trace] published segment blob=${blobId} seqs=${fromSeq}..${segment[segment.length - 1].seq} encrypted=${encrypted}`
+        `[trace] published segment blob=${blobId} endEpoch=${endEpoch} seqs=${fromSeq}..${segment[segment.length - 1].seq} encrypted=${encrypted}`
       );
 
-      // Step 2: Anchor on Sui
-      const digest = await submitCheckpoint(
-        this.cfg.anchorCfg,
-        this.cfg.suiClient,
-        blobId,
-        fromSeq,
-        toSeq,
-        rootHash
-      );
+      // Step 2: Anchor on Sui. When the publisher returned a real Walrus TTL,
+      // use checkpoint_with_ttl so the blob's end_epoch is recorded on-chain
+      // (dynamic field + CheckpointTtl event). Fall back to the legacy checkpoint
+      // entry only when the daemon did not provide an end_epoch.
+      const digest =
+        endEpoch > 0
+          ? await submitCheckpointWithTtl(
+              this.cfg.anchorCfg,
+              this.cfg.suiClient,
+              blobId,
+              fromSeq,
+              toSeq,
+              rootHash,
+              endEpoch
+            )
+          : await submitCheckpoint(
+              this.cfg.anchorCfg,
+              this.cfg.suiClient,
+              blobId,
+              fromSeq,
+              toSeq,
+              rootHash
+            );
 
       // Step 2b: Mirror the committed checkpoint into MemWal (Walrus Memory) when
       // a bridge is configured. This runs on the LIVE checkpoint path so the 24/7

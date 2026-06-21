@@ -4,7 +4,7 @@
  * Retries to handle testnet indexer lag (KNOWN-RPC-ISSUES.md #1).
  */
 
-import { ANCHOR_ID, PACKAGE_ID, LISTED_EVENT_PACKAGE_ID, REGISTRY_ID, SUI_RPC, MAX_EVENTS_PAGE } from "./constants";
+import { ANCHOR_ID, PACKAGE_ID, LISTED_EVENT_PACKAGE_ID, TTL_PACKAGE_ID, REGISTRY_ID, SUI_RPC, MAX_EVENTS_PAGE } from "./constants";
 
 export interface AnchorState {
   anchorId: string;
@@ -12,6 +12,8 @@ export interface AnchorState {
   entryCount: number;
   rootHash: string;
   latestBlobId: string;
+  /** Walrus storage end epoch of the latest checkpoint blob. 0 if not recorded. */
+  latestEndEpoch: number;
   sessionCount: number;
   createdMs: number;
 }
@@ -101,12 +103,16 @@ export async function readAnchorState(anchorIdOverride?: string): Promise<Anchor
           .join("");
       }
 
+      // Blob TTL lives in a v5 dynamic field, not a struct field; read it separately.
+      const latestEndEpoch = await readAnchorEndEpoch(targetId);
+
       return {
         anchorId: targetId,
         agentId: String(f["agent_id"]),
         entryCount: Number(f["entry_count"]),
         rootHash: rootHashHex,
         latestBlobId: String(f["latest_blob_id"]),
+        latestEndEpoch,
         sessionCount: Number(f["session_count"]),
         createdMs: Number(f["created_ms"]),
       };
@@ -159,12 +165,16 @@ export async function readAnchorFast(
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
     }
+    // Fetch the v5 TTL dynamic field in parallel-friendly fashion; never blocks the
+    // hero paint past the same hard timeout, and degrades to 0 on any error.
+    const latestEndEpoch = await readAnchorEndEpoch(targetId);
     return {
       anchorId: targetId,
       agentId: String(f["agent_id"]),
       entryCount: Number(f["entry_count"]),
       rootHash: rootHashHex,
       latestBlobId: String(f["latest_blob_id"]),
+      latestEndEpoch,
       sessionCount: Number(f["session_count"]),
       createdMs: Number(f["created_ms"]),
     };
@@ -176,6 +186,86 @@ export async function readAnchorFast(
     console.error("[sui] readAnchorFast attempt 1 failed, one quick retry:", err);
     await sleep(600);
     return await readOnce();
+  }
+}
+
+/**
+ * Walrus System (epoch source) shared object ids. The current Walrus epoch lives
+ * in the System object's single dynamic field (inner system state) under
+ * committee.epoch. Read-only via Sui RPC. Verified live on testnet 2026-06-21.
+ * The Walrus epoch is distinct from (and smaller than) the Sui epoch.
+ */
+const WALRUS_SYSTEM_OBJECT: Record<string, string> = {
+  testnet: "0x6c2547cbbc38025cf3adac45f63cb0a8d12ecf777cdc75a4971612bf97fdf6af",
+  mainnet: "0x2134d52768ea07e8c43570ef975eb3e4c27a39fa6396bef985b5abc58d03ddd2",
+};
+
+/**
+ * Read an anchor's recorded Walrus end_epoch from the v5 TTL dynamic field
+ * (key type `<TTL_PACKAGE_ID>::trace::TtlKey`, value `{dummy_field:false}`).
+ * Returns 0 when no TTL has been recorded (head committed via the legacy path) or
+ * on error, so the BLOB TTL tile degrades gracefully. No mock: real Sui RPC.
+ */
+export async function readAnchorEndEpoch(anchorId: string): Promise<number> {
+  try {
+    const res = (await rpc(
+      "suix_getDynamicFieldObject",
+      [
+        anchorId,
+        { type: `${TTL_PACKAGE_ID}::trace::TtlKey`, value: { dummy_field: false } },
+      ],
+      12000
+    )) as { data?: { content?: { fields?: Record<string, unknown> } } };
+    const f = res?.data?.content?.fields;
+    if (!f) return 0;
+    return Number(f["value"] ?? 0) || 0;
+  } catch (err) {
+    // Expected for anchors without a TTL; only log unexpected shapes.
+    const msg = String(err);
+    if (!msg.includes("notExists") && !msg.includes("dynamicField")) {
+      console.error("[sui] readAnchorEndEpoch failed:", err);
+    }
+    return 0;
+  }
+}
+
+/**
+ * Read the current Walrus epoch on-chain via Sui RPC, for the BLOB TTL telemetry
+ * tile (epochs remaining = anchor.latestEndEpoch - currentWalrusEpoch). Returns 0
+ * on failure so the tile can degrade gracefully (shows "unknown") rather than
+ * crashing the header. No mock: hits real Sui RPC + the live Walrus System object.
+ */
+export async function readWalrusEpoch(
+  network: "testnet" | "mainnet" = "testnet"
+): Promise<number> {
+  try {
+    const systemId = WALRUS_SYSTEM_OBJECT[network] ?? WALRUS_SYSTEM_OBJECT.testnet;
+    const dyn = (await rpc("suix_getDynamicFields", [systemId], 12000)) as {
+      data?: { objectId: string }[];
+    };
+    const innerId = dyn?.data?.[0]?.objectId;
+    if (!innerId) {
+      console.error("[sui] readWalrusEpoch: System has no dynamic fields");
+      return 0;
+    }
+    const inner = (await rpc(
+      "sui_getObject",
+      [innerId, { showContent: true }],
+      12000
+    )) as { data?: { content?: { fields?: Record<string, unknown> } } };
+    const top = inner?.data?.content?.fields ?? {};
+    const valueFields =
+      ((top["value"] as { fields?: Record<string, unknown> } | undefined)?.fields) ??
+      top;
+    const committee = valueFields["committee"] as
+      | { fields?: Record<string, unknown> }
+      | undefined;
+    const epochRaw = committee?.fields?.["epoch"] ?? valueFields["epoch"];
+    const epoch = Number(epochRaw);
+    return Number.isFinite(epoch) && epoch > 0 ? epoch : 0;
+  } catch (err) {
+    console.error("[sui] readWalrusEpoch failed:", err);
+    return 0;
   }
 }
 

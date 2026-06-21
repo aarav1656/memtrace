@@ -14,12 +14,14 @@ export const ANCHOR_ID =
 export const PACKAGE_ID =
   "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647";
 
-// Latest published package (v3, 2026-06-19): adds the equal-seq blob-substitution
-// guard (EEqualSeqSubstitution). New Move calls (trace::create / checkpoint /
+// Latest published package (v5, 2026-06-21): adds checkpoint_with_ttl + the
+// TtlKey dynamic-field struct + the CheckpointTtl event (on-chain Walrus blob
+// end_epoch). New Move calls (trace::create / checkpoint / checkpoint_with_ttl /
 // registry::register) target this id to run the newest on-chain code.
-// Upgrade lineage: original 0xe5f1c042 -> v2 0xb41d7db7 -> v3 (this).
+// Upgrade lineage: original 0xe5f1c042 -> v2 0xb41d7db7 -> v3 0xf181d06a ->
+// v4 0x81a74ec1 -> v5 (this).
 export const LATEST_PACKAGE_ID =
-  "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7";
+  "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a";
 
 // AgentRegistry shared object (new package)
 export const REGISTRY_ID =
@@ -34,6 +36,15 @@ export const REGISTRY_ID =
 // original id matches zero events (verified on testnet 2026-06-20).
 export const LISTED_EVENT_PACKAGE_ID =
   "0x81a74ec1c7db86a3f7f204d1479a352d6a35b97a27b900ca0cd479cae91b01ba";
+
+// Package id that introduced checkpoint_with_ttl + the TtlKey dynamic-field struct
+// and the CheckpointTtl event (v5, 2026-06-21). The blob TTL (Walrus end_epoch) is
+// stored in a dynamic field of type `<this>::trace::TtlKey` on each anchor, and the
+// CheckpointTtl event is emitted under this id. Like AnchorListed, a struct/event
+// added in an upgrade carries the upgraded package id, so the TtlKey type tag and
+// CheckpointTtl event query MUST use THIS id (not the original 0xe5f1c042).
+export const TTL_PACKAGE_ID =
+  "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a";
 
 export const SUI_NETWORK = "testnet";
 

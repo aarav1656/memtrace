@@ -1,13 +1,38 @@
 {
   "network": "testnet",
-  "packageId": "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7",
+  "packageId": "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a",
   "packageLineage": {
     "original": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647",
     "v2": "0xb41d7db7cb71124b2172c77623b5ec7f36f184a17893ceef5cfe6a8b1543df73",
     "v3": "0xf181d06a3e440db35a96c77269859f0ca3031c688a168da67c91ac45ef154ba7",
+    "v4": "0x81a74ec1c7db86a3f7f204d1479a352d6a35b97a27b900ca0cd479cae91b01ba",
+    "v5": "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a",
     "upgradeCap": "0xf95a4b5e698129c618702f16313ae15ff310452e80c35406f63a4038f7bf6986",
-    "note": "Sui upgrades preserve the original module address; emitted events keep the original type. Query events by original id, make new Move calls against v3. v3 adds the EEqualSeqSubstitution guard.",
+    "note": "Sui upgrades preserve the original module address; events/structs that existed at original publish keep the original type (query Checkpoint/AgentRegistered by original id). Make new Move calls against the latest (v5). v3 adds the EEqualSeqSubstitution guard; v4 adds registry::register_anchor + AnchorListed; v5 adds checkpoint_with_ttl + the TtlKey dynamic-field struct + the CheckpointTtl event (Walrus blob end_epoch on-chain). AnchorListed, TtlKey, and CheckpointTtl are NEW types added in upgrades, so they carry the UPGRADED package id, not the original.",
     "eventQueryId": "0xe5f1c042ecadc81f26009a07c6cc7627a593eb2674dc77988aa2de16e8072647"
+  },
+  "ttlUpgrade": {
+    "note": "v5: on-chain Walrus blob TTL (end_epoch) + renewal-aware feeder + BLOB TTL telemetry. checkpoint_with_ttl records the blob's Walrus storage end_epoch in a dynamic field (key type <v5>::trace::TtlKey, value u64) on the anchor and emits a CheckpointTtl event carrying end_epoch. A republish of identical bytes with more storage epochs (same blobId/root, later end_epoch) is accepted on the equal-seq path and advances only the recorded TTL (renewal). Verified end-to-end on testnet against a dedicated throwaway anchor; the live feeders were untouched.",
+    "status": "live",
+    "v5PackageId": "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a",
+    "v5Version": 5,
+    "upgradeCap": "0xf95a4b5e698129c618702f16313ae15ff310452e80c35406f63a4038f7bf6986",
+    "upgradeDigest": "GyAYY1xLWhL2HaqhTyC449ow2JjwNvwUN12QQqNjnrYW",
+    "newEntryFunction": "memtrace::trace::checkpoint_with_ttl(anchor, cap, blob_id, from_seq, to_seq, root_hash, end_epoch, clock)",
+    "newEvent": "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a::trace::CheckpointTtl",
+    "ttlKeyType": "0x26fb2c606cbcc105b0e9dc929ecf1e46c132fdb379f926c85ca453b93e5ac07a::trace::TtlKey",
+    "verification": {
+      "throwawayAnchorId": "0xd46981a1352687cc7b5b01ef3ab51658a7ab8e5ca62fdfde32fc2f243c399ad3",
+      "throwawayCapId": "0xfb085ff3037d63009f85867ef66f14b869a10c3c4efb308d1a294e8920c2b0d2",
+      "createDigest": "GAbGLDcY81ri2cRHXzg5oTWcn1YxG7jMGhUvQT96VNcP",
+      "blobId": "aRwIyVW9JI3K0ebr5I_0MoJcVBVGhqqCm4utp7yFlwg",
+      "rootHash": "849e66a0ebb72280aa3c24105e22954c126f3a8b63872650bc5cc4d31c4613af",
+      "checkpointWithTtlDigest": "8QKcNJYrXWheSRPzcRYVfHDQ3fkHFWewRc74DQTFEpBS",
+      "onchainEndEpoch": 440,
+      "currentWalrusEpochAtVerify": 435,
+      "walrusEpochSource": "Walrus System object 0x6c2547cbbc38025cf3adac45f63cb0a8d12ecf777cdc75a4971612bf97fdf6af -> single dynamic field (inner system state) -> committee.epoch",
+      "verifiedAt": "2026-06-21"
+    }
   },
   "registerAnchorUpgrade": {
     "note": "LANDED. v4 upgrade published the permissionless registry::register_anchor entry and the AnchorListed event. Three real anchors were listed permissionlessly (in addition to their existing cap-gated VERIFIED records where present): showcase sui-market-watch, leash-adapter-testnet, and py-anchored-demo. AnchorListed events are emitted under the v4 package id (0x81a74ec1...), NOT the original 0xe5f1c042, because AnchorListed is a NEW event type added in the upgrade. The web frontend was fixed to query AnchorListed under the v4 id (LISTED_EVENT_PACKAGE_ID); the live leaderboard now surfaces the listed badge (py-anchored-demo shows `listed`; the two cap-holding anchors show the higher VERIFIED badge). Verified on testnet and on the live site memtrace-sui.vercel.app/agents.",

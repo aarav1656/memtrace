@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import type { AnchorState } from "../lib/sui";
+import { readWalrusEpoch } from "../lib/sui";
 import { suiscanObjectUrl, walrusBlobUrl, ANCHOR_ID } from "../lib/constants";
 
 function useCountUp(target: number, duration = 600): number {
@@ -106,6 +107,72 @@ function AnimatedCount({ value }: { value: number }) {
   return <>{display.toLocaleString()}</>;
 }
 
+/**
+ * BLOB TTL tile: epochs remaining for the on-chain head blob, computed from the
+ * anchor's on-chain `latest_end_epoch` minus the live Walrus epoch. This is the
+ * "this blob is alive right now" proof that turns the field's #1 demo-day failure
+ * (a dead testnet blob at judging) into a visible, self-healing property.
+ *
+ * green  : > 5 epochs of TTL remaining (healthy)
+ * amber  : 1..5 epochs remaining (renewal due soon; the feeder republishes)
+ * red    : <= 0 epochs (expired or expiring this epoch)
+ * muted  : end_epoch not recorded (pre-TTL checkpoint) or epoch read failed
+ */
+function BlobTtl({ endEpoch }: { endEpoch: number }) {
+  const [currentEpoch, setCurrentEpoch] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    readWalrusEpoch("testnet")
+      .then((e) => {
+        if (!alive) return;
+        if (e > 0) setCurrentEpoch(e);
+        else setFailed(true);
+      })
+      .catch((err) => {
+        console.error("[AnchorHeader] readWalrusEpoch failed:", err);
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (!endEpoch) {
+    return <span className="text-muted text-xs font-mono">not recorded</span>;
+  }
+  if (failed || currentEpoch === null) {
+    return (
+      <span className="text-muted text-xs font-mono">
+        ends epoch {endEpoch.toLocaleString()}
+      </span>
+    );
+  }
+
+  const remaining = endEpoch - currentEpoch;
+  const tone =
+    remaining > 5
+      ? { dot: "bg-accent-hi", text: "text-accent-hi" }
+      : remaining >= 1
+        ? { dot: "bg-amber-400", text: "text-amber-400" }
+        : { dot: "bg-danger", text: "text-danger" };
+  const label =
+    remaining > 0
+      ? `${remaining.toLocaleString()} epoch${remaining === 1 ? "" : "s"} left`
+      : "expiring";
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 font-mono text-sm font-semibold ${tone.text}`}
+      title={`Walrus epoch ${currentEpoch.toLocaleString()} / blob ends at epoch ${endEpoch.toLocaleString()}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${tone.dot} shrink-0`} />
+      {label}
+    </span>
+  );
+}
+
 export default function AnchorHeader({ anchor, loading, error }: Props) {
   if (error) {
     return (
@@ -156,7 +223,7 @@ export default function AnchorHeader({ anchor, loading, error }: Props) {
         </ExternalLink>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-x-6 gap-y-5">
         <Stat
           label="Entries"
           value={
@@ -186,6 +253,10 @@ export default function AnchorHeader({ anchor, loading, error }: Props) {
               <span className="text-muted text-xs font-mono">none</span>
             )
           }
+        />
+        <Stat
+          label="Blob TTL"
+          value={<BlobTtl endEpoch={anchor.latestEndEpoch} />}
         />
         <Stat
           label="Root Hash"

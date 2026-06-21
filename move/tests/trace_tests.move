@@ -273,6 +273,130 @@ fun test_sequential_checkpoints_advance_entry_count() {
     ts::end(sc);
 }
 
+// ---- Walrus TTL (end_epoch) tests ----
+
+/// checkpoint_with_ttl records the blob's Walrus end_epoch on-chain (dynamic field)
+/// readable via latest_end_epoch, while advancing the anchor like a normal checkpoint.
+#[test]
+fun test_checkpoint_with_ttl_records_end_epoch() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"ttl-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // No TTL recorded before the first ttl checkpoint.
+        assert!(trace::latest_end_epoch(&anchor) == 0, 0);
+
+        trace::checkpoint_with_ttl(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-ttl"),
+            0, 10, root_hash_1(), 437, &clk,
+        );
+
+        assert!(trace::entry_count(&anchor) == 10, 1);
+        assert!(*trace::latest_blob_id(&anchor) == std::string::utf8(b"blob-ttl"), 2);
+        assert!(trace::latest_end_epoch(&anchor) == 437, 3);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// RENEWAL: at equal seq, the same blob/root with a LATER end_epoch advances only
+/// the recorded TTL (the renewal path) and never decreases it.
+#[test]
+fun test_checkpoint_with_ttl_renewal_advances_epoch() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"ttl-renew-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        // Forward checkpoint: TTL 437.
+        trace::checkpoint_with_ttl(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_1(), 437, &clk,
+        );
+        assert!(trace::latest_end_epoch(&anchor) == 437, 0);
+
+        // Renewal at equal seq with same blob/root but LATER end_epoch 442:
+        // counter and blob/root unchanged, TTL advances.
+        trace::checkpoint_with_ttl(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_1(), 442, &clk,
+        );
+        assert!(trace::entry_count(&anchor) == 5, 1);
+        assert!(*trace::latest_blob_id(&anchor) == std::string::utf8(b"blob-1"), 2);
+        assert!(trace::latest_end_epoch(&anchor) == 442, 3);
+
+        // A renewal with an EARLIER end_epoch must NOT decrease the recorded TTL.
+        trace::checkpoint_with_ttl(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_1(), 400, &clk,
+        );
+        assert!(trace::latest_end_epoch(&anchor) == 442, 4);
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
+/// The TTL renewal path keeps the EEqualSeqSubstitution guard: a DIFFERENT blob at
+/// equal seq aborts even with a later end_epoch (a later TTL cannot license a swap).
+#[test]
+#[expected_failure(abort_code = memtrace::trace::EEqualSeqSubstitution)]
+fun test_checkpoint_with_ttl_rejects_equal_seq_blob_substitution() {
+    let mut sc = ts::begin(ALICE);
+    {
+        let clk = clock::create_for_testing(ts::ctx(&mut sc));
+        trace::create(std::string::utf8(b"ttl-sub-agent"), &clk, ts::ctx(&mut sc));
+        clock::destroy_for_testing(clk);
+    };
+    ts::next_tx(&mut sc, ALICE);
+    {
+        let mut anchor = ts::take_shared<TraceAnchor>(&sc);
+        let cap        = ts::take_from_sender<TraceCap>(&sc);
+        let clk        = clock::create_for_testing(ts::ctx(&mut sc));
+
+        trace::checkpoint_with_ttl(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-1"),
+            0, 5, root_hash_1(), 437, &clk,
+        );
+        // Different blob at equal seq with a LATER end_epoch: must still abort.
+        trace::checkpoint_with_ttl(
+            &mut anchor, &cap,
+            std::string::utf8(b"blob-EVIL"),
+            0, 5, root_hash_1(), 999, &clk,
+        );
+
+        clock::destroy_for_testing(clk);
+        ts::return_shared(anchor);
+        ts::return_to_sender(&sc, cap);
+    };
+    ts::end(sc);
+}
+
 // ---- negative tests: one per abort code ----
 
 /// ECapMismatch (code 0): a foreign cap (from a different anchor) is rejected.

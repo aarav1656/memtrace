@@ -23,11 +23,28 @@ interface PublisherResponse {
     blobObject?: {
       blobId?: string;
       id?: string;
+      storage?: {
+        startEpoch?: number;
+        endEpoch?: number;
+      };
     };
   };
   alreadyCertified?: {
     blobId?: string;
+    endEpoch?: number;
   };
+}
+
+/**
+ * Result of a Walrus publish: the blob id plus its storage TTL end epoch.
+ * endEpoch is the Walrus epoch after which the blob is no longer guaranteed to be
+ * fetchable from the aggregator. 0 when the publisher response did not carry it
+ * (e.g. an alreadyCertified path on some daemon versions). Callers thread endEpoch
+ * onto the on-chain anchor so a verifier knows the blob TTL without an extra fetch.
+ */
+export interface WalrusPublishResult {
+  blobId: string;
+  endEpoch: number;
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -36,13 +53,19 @@ async function sleep(ms: number): Promise<void> {
 
 /**
  * Publish bytes to Walrus publisher with retry + exponential backoff.
- * Returns the blob ID (base64url string).
+ * Returns the blob ID plus its storage TTL end epoch.
+ *
+ * The endEpoch comes from newlyCreated.blobObject.storage.endEpoch on a fresh
+ * store, or alreadyCertified.endEpoch when the same bytes were already stored. It
+ * is the Walrus epoch after which the aggregator may drop the blob. Threading it
+ * onto the on-chain anchor turns blob TTL into a first-class, verifiable property
+ * (BLOB TTL telemetry + renewal worker).
  */
-export async function walrusPublish(
+export async function walrusPublishWithTtl(
   cfg: WalrusConfig,
   data: Uint8Array | string,
   retries = DEFAULT_RETRY_ATTEMPTS
-): Promise<string> {
+): Promise<WalrusPublishResult> {
   const url = `${cfg.publisherUrl}/v1/blobs?epochs=${cfg.epochs}`;
   const body: BodyInit = typeof data === "string" ? data : (data as unknown as BodyInit);
 
@@ -60,8 +83,8 @@ export async function walrusPublish(
       }
 
       const json = (await res.json()) as PublisherResponse;
-      const blobId =
-        json.newlyCreated?.blobObject?.blobId ?? json.alreadyCertified?.blobId;
+      const newly = json.newlyCreated?.blobObject;
+      const blobId = newly?.blobId ?? json.alreadyCertified?.blobId;
 
       if (!blobId) {
         throw new Error(
@@ -69,7 +92,12 @@ export async function walrusPublish(
         );
       }
 
-      return blobId;
+      // endEpoch: prefer the fresh-store storage.endEpoch; fall back to the
+      // alreadyCertified endEpoch; 0 if neither is present (older daemon shape).
+      const endEpoch =
+        Number(newly?.storage?.endEpoch ?? json.alreadyCertified?.endEpoch ?? 0) || 0;
+
+      return { blobId, endEpoch };
     } catch (err) {
       if (attempt === retries) {
         const message = err instanceof Error ? err.message : String(err);
@@ -89,6 +117,21 @@ export async function walrusPublish(
   }
   // Unreachable but satisfies TypeScript
   throw new Error("[walrus] publish: exhausted retries");
+}
+
+/**
+ * Publish bytes to Walrus and return only the blob ID (base64url string).
+ * Backward-compatible wrapper over walrusPublishWithTtl for callers that do not
+ * need the TTL (artifact log, CLI one-shots, MCP). The checkpoint path uses
+ * walrusPublishWithTtl directly to thread endEpoch onto the on-chain anchor.
+ */
+export async function walrusPublish(
+  cfg: WalrusConfig,
+  data: Uint8Array | string,
+  retries = DEFAULT_RETRY_ATTEMPTS
+): Promise<string> {
+  const { blobId } = await walrusPublishWithTtl(cfg, data, retries);
+  return blobId;
 }
 
 /**

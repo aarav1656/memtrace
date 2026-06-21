@@ -7,11 +7,13 @@
 ///   - Only the holder of the matching TraceCap may mutate the anchor.
 ///   - checkpoint() enforces a monotonic to_seq (no rewinding).
 ///   - Hash-length validation: root_hash must be exactly 32 bytes.
+#[allow(deprecated_usage)]
 module memtrace::trace;
 
 use std::string::String;
 use sui::clock::Clock;
 use sui::event;
+use sui::dynamic_field as df;
 
 // ---- named error codes ----
 
@@ -158,6 +160,113 @@ public fun checkpoint(
         session: anchor.session_count,
         ts: clock.timestamp_ms(),
     });
+}
+
+// ---- Walrus TTL (end_epoch) extension, added in v5 ----
+//
+// Sui's `compatible` upgrade policy forbids changing existing struct fields or
+// public function signatures, so the blob TTL (Walrus storage end_epoch) is added
+// without touching `TraceAnchor`, `Checkpoint`, or `checkpoint()`:
+//   - `checkpoint_with_ttl` does everything `checkpoint` does, then records the
+//     end_epoch in a dynamic field on the anchor (key = TtlKey) and emits a
+//     `CheckpointTtl` event carrying it.
+//   - A verifier reads the on-chain TTL either from the `CheckpointTtl` event tail
+//     or from the dynamic field via `latest_end_epoch`.
+//   - The blob is alive while the current Walrus epoch < end_epoch. Republishing
+//     the same bytes with more storage epochs (same blob_id/root, later end_epoch)
+//     is the renewal path: an equal-seq call updates only the TTL.
+
+/// Dynamic-field key under which an anchor's latest Walrus end_epoch is stored.
+public struct TtlKey has copy, drop, store {}
+
+/// Emitted by checkpoint_with_ttl(). Carries the same commitment as Checkpoint
+/// plus the Walrus storage end_epoch for blob_id. 0 is never emitted here (the
+/// caller always supplies a real end_epoch from the publisher response).
+public struct CheckpointTtl has copy, drop {
+    anchor_id: ID,
+    blob_id: String,
+    from_seq: u64,
+    to_seq: u64,
+    root_hash: vector<u8>,
+    /// Walrus storage end epoch for blob_id. Verifiers compare against the current
+    /// Walrus epoch to know whether this checkpoint's blob is still alive.
+    end_epoch: u64,
+    session: u64,
+    ts: u64,
+}
+
+/// Commit a checkpoint AND record the blob's Walrus storage TTL (end_epoch).
+/// Same invariants as checkpoint() (cap match, monotonic to_seq, 32-byte root,
+/// equal-seq substitution guard). On the equal-seq path (idempotent retry or a
+/// TTL renewal where the same bytes were re-stored with more epochs), the blob/root
+/// must match exactly and only the recorded end_epoch advances (never decreases).
+public fun checkpoint_with_ttl(
+    anchor: &mut TraceAnchor,
+    cap: &TraceCap,
+    blob_id: String,
+    from_seq: u64,
+    to_seq: u64,
+    root_hash: vector<u8>,
+    end_epoch: u64,
+    clock: &Clock,
+) {
+    assert!(cap.anchor_id == object::uid_to_inner(&anchor.id), ECapMismatch);
+    assert!(to_seq >= anchor.entry_count, ERewind);
+    assert!(root_hash.length() == 32, EBadHashLength);
+
+    if (to_seq == anchor.entry_count && anchor.entry_count > 0) {
+        // Idempotent-retry / RENEWAL path: blob/root must match exactly; the TTL
+        // may advance (republish of identical bytes with more storage epochs).
+        assert!(blob_id == anchor.latest_blob_id, EEqualSeqSubstitution);
+        assert!(root_hash == anchor.root_hash, EEqualSeqSubstitution);
+        set_end_epoch_forward(anchor, end_epoch);
+    } else {
+        anchor.entry_count = to_seq;
+        anchor.root_hash = root_hash;
+        anchor.latest_blob_id = blob_id;
+        set_end_epoch(anchor, end_epoch);
+    };
+
+    event::emit(CheckpointTtl {
+        anchor_id: cap.anchor_id,
+        blob_id: anchor.latest_blob_id,
+        from_seq,
+        to_seq,
+        root_hash: anchor.root_hash,
+        end_epoch: latest_end_epoch(anchor),
+        session: anchor.session_count,
+        ts: clock.timestamp_ms(),
+    });
+}
+
+/// Set the anchor's recorded end_epoch (forward checkpoint: always overwrite).
+fun set_end_epoch(anchor: &mut TraceAnchor, end_epoch: u64) {
+    if (df::exists_(&anchor.id, TtlKey {})) {
+        let slot: &mut u64 = df::borrow_mut(&mut anchor.id, TtlKey {});
+        *slot = end_epoch;
+    } else {
+        df::add(&mut anchor.id, TtlKey {}, end_epoch);
+    }
+}
+
+/// Advance the recorded end_epoch only if the new value is later (renewal path).
+fun set_end_epoch_forward(anchor: &mut TraceAnchor, end_epoch: u64) {
+    if (df::exists_(&anchor.id, TtlKey {})) {
+        let slot: &mut u64 = df::borrow_mut(&mut anchor.id, TtlKey {});
+        if (end_epoch > *slot) { *slot = end_epoch; };
+    } else {
+        df::add(&mut anchor.id, TtlKey {}, end_epoch);
+    }
+}
+
+/// Read the anchor's recorded Walrus end_epoch. 0 if no TTL has been recorded
+/// (the anchor's head was committed via the legacy checkpoint() path).
+public fun latest_end_epoch(anchor: &TraceAnchor): u64 {
+    if (df::exists_(&anchor.id, TtlKey {})) {
+        *df::borrow<TtlKey, u64>(&anchor.id, TtlKey {})
+    } else {
+        0
+    }
 }
 
 /// Bump the session counter and emit a SessionStart event. Must be called with
